@@ -1385,8 +1385,24 @@ function AdminPanel({ onLogout }) {
   const [orders, setOrders] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [editingItem, setEditingItem] = useState(null);
-  const [editType, setEditType] = useState(null);
+  
+  // Modal states
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [showSubcategoryModal, setShowSubcategoryModal] = useState(false);
+  const [showProductModal, setShowProductModal] = useState(false);
+  const [showOrderDetailModal, setShowOrderDetailModal] = useState(false);
+  const [editingCategory, setEditingCategory] = useState(null);
+  const [editingSubcategory, setEditingSubcategory] = useState(null);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
+  
+  // Form states
+  const [categoryForm, setCategoryForm] = useState({ name: '', description: '', image: '' });
+  const [subcategoryForm, setSubcategoryForm] = useState({ name: '', categoryId: '', description: '' });
+  const [productForm, setProductForm] = useState({
+    name: '', description: '', image: '', subcategoryId: '',
+    variants: [{ name: 'LSD', price: 0, stock: 100 }]
+  });
 
   useEffect(() => {
     loadAdminData();
@@ -1433,6 +1449,143 @@ function AdminPanel({ onLogout }) {
       loadAdminData();
     } catch (error) {
       toast.error('Failed to update order');
+    }
+  };
+
+  // Category CRUD
+  const openCategoryModal = (category = null) => {
+    if (category) {
+      setEditingCategory(category);
+      setCategoryForm({ name: category.name, description: category.description || '', image: category.image || '' });
+    } else {
+      setEditingCategory(null);
+      setCategoryForm({ name: '', description: '', image: '' });
+    }
+    setShowCategoryModal(true);
+  };
+
+  const saveCategory = async () => {
+    if (!categoryForm.name) {
+      toast.error('Category name is required');
+      return;
+    }
+    try {
+      if (editingCategory) {
+        await api.put(`/categories/${editingCategory.id}`, categoryForm);
+        toast.success('Category updated');
+      } else {
+        await api.post('/categories', categoryForm);
+        toast.success('Category created');
+      }
+      setShowCategoryModal(false);
+      loadAdminData();
+    } catch (error) {
+      toast.error('Failed to save category');
+    }
+  };
+
+  // Subcategory CRUD
+  const openSubcategoryModal = (subcategory = null, categoryId = '') => {
+    if (subcategory) {
+      setEditingSubcategory(subcategory);
+      setSubcategoryForm({ name: subcategory.name, categoryId: subcategory.categoryId, description: subcategory.description || '' });
+    } else {
+      setEditingSubcategory(null);
+      setSubcategoryForm({ name: '', categoryId: categoryId, description: '' });
+    }
+    setShowSubcategoryModal(true);
+  };
+
+  const saveSubcategory = async () => {
+    if (!subcategoryForm.name || !subcategoryForm.categoryId) {
+      toast.error('Name and category are required');
+      return;
+    }
+    try {
+      if (editingSubcategory) {
+        await api.put(`/subcategories/${editingSubcategory.id}`, subcategoryForm);
+        toast.success('Subcategory updated');
+      } else {
+        await api.post('/subcategories', subcategoryForm);
+        toast.success('Subcategory created');
+      }
+      setShowSubcategoryModal(false);
+      loadAdminData();
+    } catch (error) {
+      toast.error('Failed to save subcategory');
+    }
+  };
+
+  // Product CRUD
+  const openProductModal = (product = null) => {
+    if (product) {
+      setEditingProduct(product);
+      setProductForm({
+        name: product.name,
+        description: product.description || '',
+        image: product.image || '',
+        subcategoryId: product.subcategoryId,
+        variants: product.variants || [{ name: 'LSD', price: 0, stock: 100 }]
+      });
+    } else {
+      setEditingProduct(null);
+      setProductForm({
+        name: '', description: '', image: '', subcategoryId: '',
+        variants: [{ name: 'LSD', price: 0, stock: 100 }]
+      });
+    }
+    setShowProductModal(true);
+  };
+
+  const addVariant = () => {
+    setProductForm(prev => ({
+      ...prev,
+      variants: [...prev.variants, { name: '', price: 0, stock: 100 }]
+    }));
+  };
+
+  const removeVariant = (index) => {
+    setProductForm(prev => ({
+      ...prev,
+      variants: prev.variants.filter((_, i) => i !== index)
+    }));
+  };
+
+  const updateVariant = (index, field, value) => {
+    setProductForm(prev => ({
+      ...prev,
+      variants: prev.variants.map((v, i) => i === index ? { ...v, [field]: value } : v)
+    }));
+  };
+
+  const saveProduct = async () => {
+    if (!productForm.name || !productForm.subcategoryId) {
+      toast.error('Name and subcategory are required');
+      return;
+    }
+    try {
+      if (editingProduct) {
+        await api.put(`/products/${editingProduct.id}`, productForm);
+        toast.success('Product updated');
+      } else {
+        await api.post('/products', productForm);
+        toast.success('Product created');
+      }
+      setShowProductModal(false);
+      loadAdminData();
+    } catch (error) {
+      toast.error('Failed to save product');
+    }
+  };
+
+  const getStatusColor = (status) => {
+    switch (status) {
+      case 'pending': return 'bg-yellow-100 text-yellow-800';
+      case 'confirmed': return 'bg-blue-100 text-blue-800';
+      case 'shipped': return 'bg-purple-100 text-purple-800';
+      case 'delivered': return 'bg-green-100 text-green-800';
+      case 'cancelled': return 'bg-red-100 text-red-800';
+      default: return 'bg-gray-100 text-gray-800';
     }
   };
 
