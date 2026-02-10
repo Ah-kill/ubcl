@@ -1706,34 +1706,56 @@ function AdminPanel({ onLogout }) {
             <Card className="p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-semibold">Categories & Subcategories</h3>
+                <Button onClick={() => openCategoryModal()}>
+                  <Plus className="w-4 h-4 mr-2" /> Add Category
+                </Button>
               </div>
               <div className="space-y-4">
                 {categories.map(cat => (
                   <div key={cat.id} className="border rounded-lg p-4">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
-                        <img src={cat.image} alt={cat.name} className="w-12 h-12 rounded-lg object-cover" />
+                        <img src={cat.image || 'https://via.placeholder.com/48'} alt={cat.name} className="w-12 h-12 rounded-lg object-cover" />
                         <div>
                           <h4 className="font-medium">{cat.name}</h4>
                           <p className="text-sm text-muted-foreground">{cat.description}</p>
                         </div>
                       </div>
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete('categories', cat.id)}>
-                        <Trash2 className="w-4 h-4 text-destructive" />
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button variant="ghost" size="icon" onClick={() => openCategoryModal(cat)}>
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDelete('categories', cat.id)}>
+                          <Trash2 className="w-4 h-4 text-destructive" />
+                        </Button>
+                      </div>
                     </div>
-                    <div className="pl-15 flex flex-wrap gap-2">
+                    <div className="flex items-center gap-2 flex-wrap mt-3">
                       {subcategories.filter(s => s.categoryId === cat.id).map(sub => (
-                        <Badge key={sub.id} variant="secondary">
+                        <Badge key={sub.id} variant="secondary" className="flex items-center gap-1">
                           {sub.name}
                           <button 
-                            className="ml-1 hover:text-destructive"
+                            className="ml-1 hover:text-primary"
+                            onClick={() => openSubcategoryModal(sub)}
+                          >
+                            <Edit className="w-3 h-3" />
+                          </button>
+                          <button 
+                            className="hover:text-destructive"
                             onClick={() => handleDelete('subcategories', sub.id)}
                           >
                             ×
                           </button>
                         </Badge>
                       ))}
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="h-6 text-xs"
+                        onClick={() => openSubcategoryModal(null, cat.id)}
+                      >
+                        <Plus className="w-3 h-3 mr-1" /> Add
+                      </Button>
                     </div>
                   </div>
                 ))}
@@ -1744,12 +1766,18 @@ function AdminPanel({ onLogout }) {
           {/* Products */}
           <TabsContent value="products">
             <Card className="p-6">
-              <h3 className="font-semibold mb-4">Products ({products.length})</h3>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-semibold">Products ({products.length})</h3>
+                <Button onClick={() => openProductModal()}>
+                  <Plus className="w-4 h-4 mr-2" /> Add Product
+                </Button>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
                     <tr className="border-b">
                       <th className="text-left py-3 px-2">Product</th>
+                      <th className="text-left py-3 px-2">Subcategory</th>
                       <th className="text-left py-3 px-2">Variants</th>
                       <th className="text-left py-3 px-2">Price Range</th>
                       <th className="text-left py-3 px-2">Actions</th>
@@ -1757,12 +1785,18 @@ function AdminPanel({ onLogout }) {
                   </thead>
                   <tbody>
                     {products.map(product => (
-                      <tr key={product.id} className="border-b">
+                      <tr key={product.id} className="border-b hover:bg-muted/50">
                         <td className="py-3 px-2">
                           <div className="flex items-center gap-3">
-                            <img src={product.image} alt={product.name} className="w-10 h-10 rounded object-cover" />
-                            <span className="font-medium">{product.name}</span>
+                            <img src={product.image || 'https://via.placeholder.com/40'} alt={product.name} className="w-10 h-10 rounded object-cover" />
+                            <div>
+                              <span className="font-medium">{product.name}</span>
+                              <p className="text-xs text-muted-foreground line-clamp-1">{product.description}</p>
+                            </div>
                           </div>
+                        </td>
+                        <td className="py-3 px-2">
+                          <span className="text-sm">{subcategories.find(s => s.id === product.subcategoryId)?.name || 'N/A'}</span>
                         </td>
                         <td className="py-3 px-2">
                           <div className="flex flex-wrap gap-1">
@@ -1776,9 +1810,14 @@ function AdminPanel({ onLogout }) {
                           ₹{Math.max(...(product.variants?.map(v => v.price) || [0]))}
                         </td>
                         <td className="py-3 px-2">
-                          <Button variant="ghost" size="icon" onClick={() => handleDelete('products', product.id)}>
-                            <Trash2 className="w-4 h-4 text-destructive" />
-                          </Button>
+                          <div className="flex items-center gap-1">
+                            <Button variant="ghost" size="icon" onClick={() => openProductModal(product)}>
+                              <Edit className="w-4 h-4" />
+                            </Button>
+                            <Button variant="ghost" size="icon" onClick={() => handleDelete('products', product.id)}>
+                              <Trash2 className="w-4 h-4 text-destructive" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1797,10 +1836,13 @@ function AdminPanel({ onLogout }) {
               ) : (
                 <div className="space-y-4">
                   {orders.map(order => (
-                    <div key={order.id} className="border rounded-lg p-4">
+                    <div key={order.id} className="border rounded-lg p-4 hover:shadow-md transition-shadow">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
-                        <div>
-                          <p className="font-semibold">{order.orderNumber}</p>
+                        <div 
+                          className="cursor-pointer"
+                          onClick={() => { setSelectedOrderDetail(order); setShowOrderDetailModal(true); }}
+                        >
+                          <p className="font-semibold text-primary hover:underline">{order.orderNumber}</p>
                           <p className="text-sm text-muted-foreground">
                             {new Date(order.createdAt).toLocaleString('en-IN')}
                           </p>
@@ -1821,19 +1863,47 @@ function AdminPanel({ onLogout }) {
                               <SelectItem value="cancelled">Cancelled</SelectItem>
                             </SelectContent>
                           </Select>
-                          <span className="font-bold">₹{order.totalAmount}</span>
+                          <span className="font-bold text-lg">₹{order.totalAmount}</span>
+                          <Button 
+                            variant="outline" 
+                            size="sm"
+                            onClick={() => { setSelectedOrderDetail(order); setShowOrderDetailModal(true); }}
+                          >
+                            <Eye className="w-4 h-4 mr-1" /> View
+                          </Button>
                         </div>
                       </div>
+                      
+                      {/* Order Items Preview */}
+                      <div className="bg-muted/50 rounded-lg p-3 mb-3">
+                        <p className="text-xs text-muted-foreground mb-2">Order Items ({order.items?.length || 0})</p>
+                        <div className="flex items-center gap-3 overflow-x-auto">
+                          {order.items?.slice(0, 4).map((item, idx) => (
+                            <div key={idx} className="flex items-center gap-2 flex-shrink-0 bg-white p-2 rounded-lg">
+                              <img src={item.image} alt={item.productName} className="w-8 h-8 rounded object-cover" />
+                              <div className="text-xs">
+                                <p className="font-medium line-clamp-1">{item.productName}</p>
+                                <p className="text-muted-foreground">×{item.quantity}</p>
+                              </div>
+                            </div>
+                          ))}
+                          {order.items?.length > 4 && (
+                            <span className="text-xs text-muted-foreground">+{order.items.length - 4} more</span>
+                          )}
+                        </div>
+                      </div>
+
                       <div className="grid sm:grid-cols-2 gap-4 text-sm">
                         <div>
                           <p className="text-muted-foreground">Customer</p>
-                          <p>{order.customerDetails?.name || 'N/A'}</p>
+                          <p className="font-medium">{order.customerDetails?.name || 'N/A'}</p>
                           <p>{order.customerDetails?.phone || 'N/A'}</p>
+                          <p className="text-muted-foreground">{order.customerDetails?.storeName || ''}</p>
                         </div>
                         <div>
                           <p className="text-muted-foreground">Delivery</p>
                           <p>{order.customerDetails?.address || 'N/A'}</p>
-                          <p>Transport: {order.transportMode || 'Standard'}</p>
+                          <p>Transport: <span className="capitalize">{order.transportMode || 'Standard'}</span></p>
                         </div>
                       </div>
                     </div>
