@@ -472,6 +472,15 @@ function Header({ onNavigate, currentPage }) {
           <div className="flex items-center gap-2">
             <Button
               variant="ghost"
+              size="sm"
+              onClick={() => onNavigate('orders')}
+              className="hidden sm:flex"
+            >
+              <ShoppingBag className="w-4 h-4 mr-2" /> My Orders
+            </Button>
+            
+            <Button
+              variant="ghost"
               size="icon"
               className="relative"
               onClick={() => onNavigate('cart')}
