@@ -1948,6 +1948,336 @@ function AdminPanel({ onLogout }) {
             </Card>
           </TabsContent>
         </Tabs>
+
+        {/* Category Modal */}
+        <Dialog open={showCategoryModal} onOpenChange={setShowCategoryModal}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{editingCategory ? 'Edit Category' : 'Add Category'}</DialogTitle>
+              <DialogDescription>
+                {editingCategory ? 'Update category details' : 'Create a new category'}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Category Name *</Label>
+                <Input
+                  placeholder="e.g., Electrical"
+                  value={categoryForm.name}
+                  onChange={(e) => setCategoryForm(prev => ({ ...prev, name: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Description</Label>
+                <Input
+                  placeholder="Category description"
+                  value={categoryForm.description}
+                  onChange={(e) => setCategoryForm(prev => ({ ...prev, description: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Image URL</Label>
+                <Input
+                  placeholder="https://example.com/image.jpg"
+                  value={categoryForm.image}
+                  onChange={(e) => setCategoryForm(prev => ({ ...prev, image: e.target.value }))}
+                />
+                {categoryForm.image && (
+                  <div className="mt-2">
+                    <img src={categoryForm.image} alt="Preview" className="w-20 h-20 rounded-lg object-cover" />
+                  </div>
+                )}
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowCategoryModal(false)}>Cancel</Button>
+              <Button onClick={saveCategory}>{editingCategory ? 'Update' : 'Create'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Subcategory Modal */}
+        <Dialog open={showSubcategoryModal} onOpenChange={setShowSubcategoryModal}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{editingSubcategory ? 'Edit Subcategory' : 'Add Subcategory'}</DialogTitle>
+              <DialogDescription>
+                {editingSubcategory ? 'Update subcategory details' : 'Create a new subcategory'}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Subcategory Name *</Label>
+                <Input
+                  placeholder="e.g., LED Bulb"
+                  value={subcategoryForm.name}
+                  onChange={(e) => setSubcategoryForm(prev => ({ ...prev, name: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Category *</Label>
+                <Select 
+                  value={subcategoryForm.categoryId} 
+                  onValueChange={(v) => setSubcategoryForm(prev => ({ ...prev, categoryId: v }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map(cat => (
+                      <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Description</Label>
+                <Input
+                  placeholder="Subcategory description"
+                  value={subcategoryForm.description}
+                  onChange={(e) => setSubcategoryForm(prev => ({ ...prev, description: e.target.value }))}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowSubcategoryModal(false)}>Cancel</Button>
+              <Button onClick={saveSubcategory}>{editingSubcategory ? 'Update' : 'Create'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Product Modal */}
+        <Dialog open={showProductModal} onOpenChange={setShowProductModal}>
+          <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{editingProduct ? 'Edit Product' : 'Add Product'}</DialogTitle>
+              <DialogDescription>
+                {editingProduct ? 'Update product details and variants' : 'Create a new product with variants'}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Product Name *</Label>
+                  <Input
+                    placeholder="e.g., LED Bulb 9W"
+                    value={productForm.name}
+                    onChange={(e) => setProductForm(prev => ({ ...prev, name: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Subcategory *</Label>
+                  <Select 
+                    value={productForm.subcategoryId} 
+                    onValueChange={(v) => setProductForm(prev => ({ ...prev, subcategoryId: v }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select subcategory" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {subcategories.map(sub => (
+                        <SelectItem key={sub.id} value={sub.id}>
+                          {categories.find(c => c.id === sub.categoryId)?.name} → {sub.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Description</Label>
+                <Input
+                  placeholder="Product description"
+                  value={productForm.description}
+                  onChange={(e) => setProductForm(prev => ({ ...prev, description: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Image URL</Label>
+                <Input
+                  placeholder="https://example.com/product.jpg"
+                  value={productForm.image}
+                  onChange={(e) => setProductForm(prev => ({ ...prev, image: e.target.value }))}
+                />
+                {productForm.image && (
+                  <div className="mt-2">
+                    <img src={productForm.image} alt="Preview" className="w-20 h-20 rounded-lg object-cover" />
+                  </div>
+                )}
+              </div>
+              
+              {/* Variants Section */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <Label>Product Variants</Label>
+                  <Button type="button" variant="outline" size="sm" onClick={addVariant}>
+                    <Plus className="w-3 h-3 mr-1" /> Add Variant
+                  </Button>
+                </div>
+                {productForm.variants.map((variant, idx) => (
+                  <div key={idx} className="flex items-center gap-2 p-3 border rounded-lg">
+                    <Input
+                      placeholder="Variant name (e.g., LSD)"
+                      value={variant.name}
+                      onChange={(e) => updateVariant(idx, 'name', e.target.value)}
+                      className="flex-1"
+                    />
+                    <Input
+                      type="number"
+                      placeholder="Price"
+                      value={variant.price}
+                      onChange={(e) => updateVariant(idx, 'price', Number(e.target.value))}
+                      className="w-24"
+                    />
+                    <Input
+                      type="number"
+                      placeholder="Stock"
+                      value={variant.stock}
+                      onChange={(e) => updateVariant(idx, 'stock', Number(e.target.value))}
+                      className="w-20"
+                    />
+                    {productForm.variants.length > 1 && (
+                      <Button 
+                        type="button" 
+                        variant="ghost" 
+                        size="icon"
+                        onClick={() => removeVariant(idx)}
+                      >
+                        <Trash2 className="w-4 h-4 text-destructive" />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowProductModal(false)}>Cancel</Button>
+              <Button onClick={saveProduct}>{editingProduct ? 'Update' : 'Create'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Order Detail Modal */}
+        <Dialog open={showOrderDetailModal} onOpenChange={setShowOrderDetailModal}>
+          <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <ShoppingBag className="w-5 h-5" />
+                Order Details
+              </DialogTitle>
+              <DialogDescription>
+                {selectedOrderDetail?.orderNumber}
+              </DialogDescription>
+            </DialogHeader>
+            
+            {selectedOrderDetail && (
+              <div className="space-y-6">
+                {/* Order Status Section */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="text-center p-3 bg-muted rounded-lg">
+                    <p className="text-xs text-muted-foreground mb-1">Order Status</p>
+                    <Badge className={getStatusColor(selectedOrderDetail.status)}>
+                      {selectedOrderDetail.status}
+                    </Badge>
+                  </div>
+                  <div className="text-center p-3 bg-muted rounded-lg">
+                    <p className="text-xs text-muted-foreground mb-1">Payment</p>
+                    <Badge variant="outline">
+                      {selectedOrderDetail.paymentStatus || 'Pending'}
+                    </Badge>
+                  </div>
+                  <div className="text-center p-3 bg-muted rounded-lg">
+                    <p className="text-xs text-muted-foreground mb-1">Order Date</p>
+                    <p className="font-medium text-sm">
+                      {new Date(selectedOrderDetail.createdAt).toLocaleDateString('en-IN')}
+                    </p>
+                  </div>
+                  <div className="text-center p-3 bg-muted rounded-lg">
+                    <p className="text-xs text-muted-foreground mb-1">Total</p>
+                    <p className="font-bold text-lg text-primary">₹{selectedOrderDetail.totalAmount}</p>
+                  </div>
+                </div>
+
+                {/* Customer Info */}
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div className="p-4 border rounded-lg">
+                    <h4 className="font-semibold mb-2 flex items-center gap-2">
+                      <User className="w-4 h-4" /> Customer Information
+                    </h4>
+                    <div className="text-sm space-y-1">
+                      <p><span className="text-muted-foreground">Name:</span> {selectedOrderDetail.customerDetails?.name || 'N/A'}</p>
+                      <p><span className="text-muted-foreground">Phone:</span> {selectedOrderDetail.customerDetails?.phone || 'N/A'}</p>
+                      <p><span className="text-muted-foreground">Store:</span> {selectedOrderDetail.customerDetails?.storeName || 'N/A'}</p>
+                    </div>
+                  </div>
+                  <div className="p-4 border rounded-lg">
+                    <h4 className="font-semibold mb-2 flex items-center gap-2">
+                      <Truck className="w-4 h-4" /> Delivery Details
+                    </h4>
+                    <div className="text-sm space-y-1">
+                      <p><span className="text-muted-foreground">Address:</span> {selectedOrderDetail.customerDetails?.address || 'N/A'}</p>
+                      <p><span className="text-muted-foreground">Transport:</span> <span className="capitalize">{selectedOrderDetail.transportMode || 'Standard'}</span></p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Items Section */}
+                <div>
+                  <h4 className="font-semibold mb-3 flex items-center gap-2">
+                    <Package className="w-4 h-4" /> Order Items ({selectedOrderDetail.items?.length || 0})
+                  </h4>
+                  <div className="border rounded-lg overflow-hidden">
+                    <table className="w-full">
+                      <thead className="bg-muted">
+                        <tr>
+                          <th className="text-left py-2 px-3 text-sm">Product</th>
+                          <th className="text-left py-2 px-3 text-sm">Variant</th>
+                          <th className="text-center py-2 px-3 text-sm">Qty</th>
+                          <th className="text-right py-2 px-3 text-sm">Price</th>
+                          <th className="text-right py-2 px-3 text-sm">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedOrderDetail.items?.map((item, idx) => (
+                          <tr key={idx} className="border-t">
+                            <td className="py-3 px-3">
+                              <div className="flex items-center gap-3">
+                                <img 
+                                  src={item.image} 
+                                  alt={item.productName}
+                                  className="w-12 h-12 rounded object-cover"
+                                />
+                                <span className="font-medium">{item.productName}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-3">
+                              <Badge variant="outline">{item.variantName}</Badge>
+                            </td>
+                            <td className="py-3 px-3 text-center">{item.quantity}</td>
+                            <td className="py-3 px-3 text-right">₹{item.price}</td>
+                            <td className="py-3 px-3 text-right font-medium">₹{item.price * item.quantity}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-muted/50">
+                        <tr className="border-t">
+                          <td colSpan="4" className="py-3 px-3 text-right font-semibold">Order Total:</td>
+                          <td className="py-3 px-3 text-right font-bold text-lg">₹{selectedOrderDetail.totalAmount}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+            
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowOrderDetailModal(false)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );
