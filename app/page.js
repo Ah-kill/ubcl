@@ -753,56 +753,100 @@ function ProductPage({ subcategory, category, onBack }) {
       
       {/* Product Detail Dialog */}
       <Dialog open={!!selectedProduct} onOpenChange={() => setSelectedProduct(null)}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{selectedProduct?.name}</DialogTitle>
             <DialogDescription>{selectedProduct?.description}</DialogDescription>
           </DialogHeader>
           
           <div className="py-4">
-            <Label className="mb-3 block">Select Variant</Label>
-            <div className="flex flex-wrap gap-2">
+            <Label className="mb-3 block font-semibold">Select Variant</Label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {selectedProduct?.variants?.map(variant => (
-                <Button
+                <button
                   key={variant.id}
-                  variant={selectedVariant?.id === variant.id ? 'default' : 'outline'}
-                  size="sm"
+                  className={`p-3 rounded-lg border-2 text-left transition-all ${
+                    selectedVariant?.id === variant.id 
+                      ? 'border-primary bg-primary/5' 
+                      : 'border-border hover:border-primary/50'
+                  }`}
                   onClick={() => setSelectedVariant(variant)}
                 >
-                  {variant.name} - ₹{variant.price}
-                </Button>
+                  <div className="font-medium">{variant.name}</div>
+                  <div className="text-primary font-bold">₹{variant.price}</div>
+                  {variant.stock && (
+                    <div className="text-xs text-muted-foreground">Stock: {variant.stock}</div>
+                  )}
+                </button>
               ))}
             </div>
             
+            {/* Variant Details Section */}
             {selectedVariant && (
-              <div className="mt-6">
-                <Label className="mb-3 block">Quantity</Label>
-                <div className="flex items-center gap-3">
-                  <Button 
-                    variant="outline" 
-                    size="icon"
-                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  >
-                    <Minus className="w-4 h-4" />
-                  </Button>
-                  <span className="text-xl font-semibold w-12 text-center">{quantity}</span>
-                  <Button 
-                    variant="outline" 
-                    size="icon"
-                    onClick={() => setQuantity(quantity + 1)}
-                  >
-                    <Plus className="w-4 h-4" />
-                  </Button>
+              <div className="mt-6 space-y-4">
+                {/* Variant Image and Description */}
+                <div className="flex gap-4 p-4 bg-muted/50 rounded-lg border">
+                  {selectedVariant.image && (
+                    <div className="w-24 h-24 flex-shrink-0 rounded-lg overflow-hidden bg-white">
+                      <img 
+                        src={selectedVariant.image} 
+                        alt={selectedVariant.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="flex-1">
+                    <h4 className="font-semibold text-lg">{selectedVariant.name}</h4>
+                    {selectedVariant.description && (
+                      <p className="text-sm text-muted-foreground mt-1">{selectedVariant.description}</p>
+                    )}
+                    <div className="mt-2">
+                      <Badge variant="outline" className="mr-2">Price: ₹{selectedVariant.price}</Badge>
+                      {selectedVariant.stock && (
+                        <Badge variant={selectedVariant.stock > 20 ? 'secondary' : 'destructive'}>
+                          {selectedVariant.stock > 20 ? 'In Stock' : `Only ${selectedVariant.stock} left`}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quantity Selector */}
+                <div>
+                  <Label className="mb-3 block">Quantity</Label>
+                  <div className="flex items-center gap-3">
+                    <Button 
+                      variant="outline" 
+                      size="icon"
+                      onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    >
+                      <Minus className="w-4 h-4" />
+                    </Button>
+                    <span className="text-xl font-semibold w-12 text-center">{quantity}</span>
+                    <Button 
+                      variant="outline" 
+                      size="icon"
+                      onClick={() => setQuantity(quantity + 1)}
+                    >
+                      <Plus className="w-4 h-4" />
+                    </Button>
+                  </div>
                 </div>
                 
-                <div className="mt-4 p-3 bg-muted rounded-lg">
-                  <div className="flex justify-between">
+                {/* Price Summary */}
+                <div className="p-4 bg-primary/5 rounded-lg border border-primary/20">
+                  <div className="flex justify-between text-sm">
                     <span>Price per unit</span>
                     <span>₹{selectedVariant.price}</span>
                   </div>
-                  <div className="flex justify-between font-bold text-lg mt-1">
+                  <div className="flex justify-between text-sm mt-1">
+                    <span>Quantity</span>
+                    <span>× {quantity}</span>
+                  </div>
+                  <Separator className="my-2" />
+                  <div className="flex justify-between font-bold text-lg">
                     <span>Total</span>
-                    <span>₹{selectedVariant.price * quantity}</span>
+                    <span className="text-primary">₹{selectedVariant.price * quantity}</span>
                   </div>
                 </div>
               </div>
