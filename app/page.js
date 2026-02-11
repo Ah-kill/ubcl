@@ -2162,43 +2162,84 @@ function AdminPanel({ onLogout }) {
               {/* Variants Section */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <Label>Product Variants</Label>
+                  <Label className="text-base font-semibold">Product Variants</Label>
                   <Button type="button" variant="outline" size="sm" onClick={addVariant}>
                     <Plus className="w-3 h-3 mr-1" /> Add Variant
                   </Button>
                 </div>
+                <p className="text-xs text-muted-foreground">Add different variants with their own images, descriptions, prices and stock.</p>
+                
                 {productForm.variants.map((variant, idx) => (
-                  <div key={idx} className="flex items-center gap-2 p-3 border rounded-lg">
-                    <Input
-                      placeholder="Variant name (e.g., LSD)"
-                      value={variant.name}
-                      onChange={(e) => updateVariant(idx, 'name', e.target.value)}
-                      className="flex-1"
-                    />
-                    <Input
-                      type="number"
-                      placeholder="Price"
-                      value={variant.price}
-                      onChange={(e) => updateVariant(idx, 'price', Number(e.target.value))}
-                      className="w-24"
-                    />
-                    <Input
-                      type="number"
-                      placeholder="Stock"
-                      value={variant.stock}
-                      onChange={(e) => updateVariant(idx, 'stock', Number(e.target.value))}
-                      className="w-20"
-                    />
-                    {productForm.variants.length > 1 && (
-                      <Button 
-                        type="button" 
-                        variant="ghost" 
-                        size="icon"
-                        onClick={() => removeVariant(idx)}
-                      >
-                        <Trash2 className="w-4 h-4 text-destructive" />
-                      </Button>
-                    )}
+                  <div key={idx} className="p-4 border rounded-lg bg-muted/30 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-sm">Variant {idx + 1}</span>
+                      {productForm.variants.length > 1 && (
+                        <Button 
+                          type="button" 
+                          variant="ghost" 
+                          size="sm"
+                          className="h-8 text-destructive hover:text-destructive"
+                          onClick={() => removeVariant(idx)}
+                        >
+                          <Trash2 className="w-4 h-4 mr-1" /> Remove
+                        </Button>
+                      )}
+                    </div>
+                    
+                    <div className="grid sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <Label className="text-xs">Variant Name *</Label>
+                        <Input
+                          placeholder="e.g., LSD, MSD, HDD"
+                          value={variant.name}
+                          onChange={(e) => updateVariant(idx, 'name', e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Price (₹) *</Label>
+                        <Input
+                          type="number"
+                          placeholder="0"
+                          value={variant.price}
+                          onChange={(e) => updateVariant(idx, 'price', Number(e.target.value))}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Stock</Label>
+                        <Input
+                          type="number"
+                          placeholder="100"
+                          value={variant.stock || ''}
+                          onChange={(e) => updateVariant(idx, 'stock', Number(e.target.value))}
+                        />
+                      </div>
+                    </div>
+                    
+                    <div className="space-y-1">
+                      <Label className="text-xs">Variant Description</Label>
+                      <Input
+                        placeholder="Describe this variant (e.g., Light Standard Duty - Ideal for basic applications)"
+                        value={variant.description || ''}
+                        onChange={(e) => updateVariant(idx, 'description', e.target.value)}
+                      />
+                    </div>
+                    
+                    <div className="space-y-1">
+                      <Label className="text-xs">Variant Image URL</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          placeholder="https://example.com/variant-image.jpg"
+                          value={variant.image || ''}
+                          onChange={(e) => updateVariant(idx, 'image', e.target.value)}
+                          className="flex-1"
+                        />
+                        {variant.image && (
+                          <div className="w-10 h-10 rounded border overflow-hidden flex-shrink-0">
+                            <img src={variant.image} alt={variant.name} className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
