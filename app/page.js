@@ -1578,13 +1578,13 @@ function AdminPanel({ onLogout }) {
         description: product.description || '',
         image: product.image || '',
         subcategoryId: product.subcategoryId,
-        variants: product.variants || [{ name: 'LSD', price: 0, stock: 100 }]
+        variants: product.variants || [{ name: 'LSD', description: '', image: '', price: 0, stock: 100 }]
       });
     } else {
       setEditingProduct(null);
       setProductForm({
         name: '', description: '', image: '', subcategoryId: '',
-        variants: [{ name: 'LSD', price: 0, stock: 100 }]
+        variants: [{ name: 'LSD', description: '', image: '', price: 0, stock: 100 }]
       });
     }
     setShowProductModal(true);
@@ -1593,7 +1593,7 @@ function AdminPanel({ onLogout }) {
   const addVariant = () => {
     setProductForm(prev => ({
       ...prev,
-      variants: [...prev.variants, { name: '', price: 0, stock: 100 }]
+      variants: [...prev.variants, { name: '', description: '', image: '', price: 0, stock: 100 }]
     }));
   };
 
