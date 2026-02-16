@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { connectToDatabase, getCollection } from '@/lib/mongodb';
+import { connectToDatabase, getCollection } from '@/lib/firestore-db';
 import { v4 as uuidv4 } from 'uuid';
 import { seedCategories, generateSubcategories, generateProducts } from '@/lib/seed';
 
@@ -313,26 +313,33 @@ async function handleUpdateOrderStatus(req, orderId) {
 }
 
 // ============ SEED DATA HANDLER ============
-async function handleSeedData() {
+async function handleSeedData(force = false) {
   const categories = await getCollection('categories');
   const subcategories = await getCollection('subcategories');
   const products = await getCollection('products');
-  
+
   // Check if already seeded
   const existingCategories = await categories.countDocuments();
-  if (existingCategories > 0) {
-    return jsonResponse({ message: 'Database already seeded' });
+  if (existingCategories > 0 && !force) {
+    return jsonResponse({ message: 'Database already seeded. Use ?force=true to re-seed.' });
   }
-  
+
+  // Clear existing data if force re-seed
+  if (force && existingCategories > 0) {
+    await categories.deleteMany({});
+    await subcategories.deleteMany({});
+    await products.deleteMany({});
+  }
+
   // Insert categories
   await categories.insertMany(seedCategories);
-  
+
   // Insert subcategories and products for each category
   for (const category of seedCategories) {
     const subcats = generateSubcategories(category.id, category.name);
     if (subcats.length > 0) {
       await subcategories.insertMany(subcats);
-      
+
       for (const subcat of subcats) {
         const prods = generateProducts(subcat.id, subcat.name);
         if (prods.length > 0) {
@@ -341,7 +348,7 @@ async function handleSeedData() {
       }
     }
   }
-  
+
   return jsonResponse({ success: true, message: 'Database seeded successfully' });
 }
 
@@ -467,7 +474,9 @@ export async function POST(request, { params }) {
     }
     
     if (path[0] === 'seed') {
-      return handleSeedData();
+      const { searchParams } = new URL(request.url);
+      const force = searchParams.get('force') === 'true';
+      return handleSeedData(force);
     }
     
     return jsonResponse({ error: 'Not found' }, 404);

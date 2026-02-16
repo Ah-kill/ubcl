@@ -242,7 +242,7 @@ function LoginPage({ onLogin }) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-50 to-indigo-100 p-4">
       <Card className="w-full max-w-md shadow-xl">
         <CardHeader className="text-center">
           <div className="mx-auto w-16 h-16 bg-primary rounded-full flex items-center justify-center mb-4">
@@ -727,8 +727,8 @@ function ProductPage({ subcategory, category, onBack }) {
           {products.map(product => (
             <Card key={product.id} className="overflow-hidden">
               <div className="aspect-square bg-muted">
-                <img 
-                  src={product.image}
+                <img
+                  src={product.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'}
                   alt={product.name}
                   className="w-full h-full object-cover"
                 />
@@ -907,7 +907,7 @@ function CartPage({ onCheckout, onBack }) {
               <div className="flex gap-4">
                 <div className="w-20 h-20 bg-muted rounded-lg overflow-hidden flex-shrink-0">
                   <img 
-                    src={item.image}
+                    src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'}
                     alt={item.productName}
                     className="w-full h-full object-cover"
                   />
@@ -1216,7 +1216,7 @@ function OrdersPage({ onBack }) {
   const getStatusColor = (status) => {
     switch (status) {
       case 'pending': return 'bg-yellow-100 text-yellow-800';
-      case 'confirmed': return 'bg-blue-100 text-blue-800';
+      case 'confirmed': return 'bg-purple-100 text-purple-800';
       case 'shipped': return 'bg-purple-100 text-purple-800';
       case 'delivered': return 'bg-green-100 text-green-800';
       case 'cancelled': return 'bg-red-100 text-red-800';
@@ -1284,7 +1284,7 @@ function OrdersPage({ onBack }) {
                 <div className="flex -space-x-2">
                   {order.items?.slice(0, 3).map((item, idx) => (
                     <div key={idx} className="w-8 h-8 rounded-full border-2 border-white overflow-hidden bg-muted">
-                      <img src={item.image} alt={item.productName} className="w-full h-full object-cover" />
+                      <img src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'} alt={item.productName} className="w-full h-full object-cover" />
                     </div>
                   ))}
                   {order.items?.length > 3 && (
@@ -1357,7 +1357,7 @@ function OrdersPage({ onBack }) {
                     <div key={idx} className="flex gap-4 p-3 border rounded-lg">
                       <div className="w-16 h-16 bg-muted rounded-lg overflow-hidden flex-shrink-0">
                         <img 
-                          src={item.image} 
+                          src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'} 
                           alt={item.productName}
                           className="w-full h-full object-cover"
                         />
@@ -1634,7 +1634,7 @@ function AdminPanel({ onLogout }) {
   const getStatusColor = (status) => {
     switch (status) {
       case 'pending': return 'bg-yellow-100 text-yellow-800';
-      case 'confirmed': return 'bg-blue-100 text-blue-800';
+      case 'confirmed': return 'bg-purple-100 text-purple-800';
       case 'shipped': return 'bg-purple-100 text-purple-800';
       case 'delivered': return 'bg-green-100 text-green-800';
       case 'cancelled': return 'bg-red-100 text-red-800';
@@ -1685,8 +1685,8 @@ function AdminPanel({ onLogout }) {
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               <Card className="p-6">
                 <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
-                    <Grid className="w-6 h-6 text-blue-600" />
+                  <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
+                    <Grid className="w-6 h-6 text-purple-600" />
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{stats?.totalCategories || 0}</p>
@@ -1933,7 +1933,7 @@ function AdminPanel({ onLogout }) {
                         <div className="flex items-center gap-3 overflow-x-auto">
                           {order.items?.slice(0, 4).map((item, idx) => (
                             <div key={idx} className="flex items-center gap-2 flex-shrink-0 bg-white p-2 rounded-lg">
-                              <img src={item.image} alt={item.productName} className="w-8 h-8 rounded object-cover" />
+                              <img src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'} alt={item.productName} className="w-8 h-8 rounded object-cover" />
                               <div className="text-xs">
                                 <p className="font-medium line-clamp-1">{item.productName}</p>
                                 <p className="text-muted-foreground">×{item.quantity}</p>
@@ -2337,7 +2337,7 @@ function AdminPanel({ onLogout }) {
                             <td className="py-3 px-3">
                               <div className="flex items-center gap-3">
                                 <img 
-                                  src={item.image} 
+                                  src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'} 
                                   alt={item.productName}
                                   className="w-12 h-12 rounded object-cover"
                                 />
