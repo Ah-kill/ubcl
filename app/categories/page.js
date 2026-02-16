@@ -1,0 +1,928 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import {
+  ShoppingCart, Package, User, MapPin, ChevronLeft, Plus, Minus,
+  Trash2, LogOut, Settings, ShoppingBag, Grid, Menu, X,
+  CreditCard, CheckCircle, Eye
+} from 'lucide-react';
+import { useApp, api } from '@/app/providers';
+
+// ============ ONBOARDING DIALOG ============
+function OnboardingDialog({ open, onComplete }) {
+  const { user, login } = useApp();
+  const [form, setForm] = useState({ name: '', storeName: '', address: '' });
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async () => {
+    if (!form.name.trim()) {
+      toast.error('Name is required');
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await api.post('/auth/update-profile', { userId: user.id, ...form });
+      if (result.success) {
+        login({ ...user, ...form }, localStorage.getItem('b2b_token'));
+        toast.success('Profile updated!');
+        onComplete();
+      }
+    } catch {
+      toast.error('Failed to update profile');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <Dialog open={open}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Complete Your Profile</DialogTitle>
+          <DialogDescription>Please provide your business details to continue</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-4">
+          <div className="space-y-2">
+            <Label htmlFor="name">Your Name <span className="text-destructive">*</span></Label>
+            <Input id="name" placeholder="Enter your name" value={form.name}
+              onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="storeName">Store Name</Label>
+            <Input id="storeName" placeholder="Enter your store name" value={form.storeName}
+              onChange={(e) => setForm(prev => ({ ...prev, storeName: e.target.value }))} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="address">Address</Label>
+            <Input id="address" placeholder="Enter your business address" value={form.address}
+              onChange={(e) => setForm(prev => ({ ...prev, address: e.target.value }))} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button onClick={handleSubmit} disabled={loading} className="w-full">
+            {loading ? 'Saving...' : 'Save & Continue'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ============ HEADER ============
+function Header({ onNavigate, currentPage, onSwitchToAdmin }) {
+  const { user, logout, cartCount } = useApp();
+  const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const handleLogout = () => {
+    logout();
+    router.replace('/login');
+  };
+
+  return (
+    <header className="sticky top-0 z-50 bg-white border-b shadow-sm">
+      <div className="container mx-auto px-4 py-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button className="lg:hidden p-2 hover:bg-muted rounded-md" onClick={() => setMenuOpen(!menuOpen)}>
+              {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+            <div className="flex items-center gap-2 cursor-pointer" onClick={() => onNavigate('categories')}>
+              <img src="/logo.jpeg" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
+              <div className="hidden sm:block">
+                <h1 className="font-bold text-lg">SDLM</h1>
+                <p className="text-xs text-muted-foreground">Sri Dhanalaxmi Marketing</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {user?.isAdmin && onSwitchToAdmin && (
+              <Button variant="outline" size="sm" onClick={onSwitchToAdmin}
+                className="hidden sm:flex text-purple-600 border-purple-300 hover:bg-purple-50">
+                <Settings className="w-4 h-4 mr-2" /> Admin Panel
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('orders')} className="hidden sm:flex">
+              <ShoppingBag className="w-4 h-4 mr-2" /> My Orders
+            </Button>
+            <Button variant="ghost" size="icon" className="relative" onClick={() => onNavigate('cart')}>
+              <ShoppingCart className="w-5 h-5" />
+              {cartCount > 0 && (
+                <Badge className="absolute -top-1 -right-1 h-5 w-5 p-0 flex items-center justify-center text-xs">
+                  {cartCount}
+                </Badge>
+              )}
+            </Button>
+            <div className="hidden sm:flex items-center gap-2 pl-2 border-l">
+              <div className="text-right">
+                <p className="text-sm font-medium">{user?.name || user?.phone}</p>
+                <p className="text-xs text-muted-foreground">{user?.storeName || 'Customer'}</p>
+              </div>
+              <Button variant="ghost" size="icon" onClick={handleLogout}>
+                <LogOut className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {menuOpen && (
+          <nav className="lg:hidden mt-4 pb-2 border-t pt-4">
+            <div className="flex flex-col gap-2">
+              <Button variant={currentPage === 'categories' ? 'secondary' : 'ghost'} className="justify-start"
+                onClick={() => { onNavigate('categories'); setMenuOpen(false); }}>
+                <Grid className="w-4 h-4 mr-2" /> Categories
+              </Button>
+              <Button variant={currentPage === 'orders' ? 'secondary' : 'ghost'} className="justify-start"
+                onClick={() => { onNavigate('orders'); setMenuOpen(false); }}>
+                <ShoppingBag className="w-4 h-4 mr-2" /> My Orders
+              </Button>
+              {user?.isAdmin && onSwitchToAdmin && (
+                <Button variant="ghost" className="justify-start text-purple-600 hover:bg-purple-50"
+                  onClick={() => { onSwitchToAdmin(); setMenuOpen(false); }}>
+                  <Settings className="w-4 h-4 mr-2" /> Admin Panel
+                </Button>
+              )}
+              <Separator />
+              <div className="flex items-center justify-between px-4 py-2">
+                <div>
+                  <p className="text-sm font-medium">{user?.name || user?.phone}</p>
+                  <p className="text-xs text-muted-foreground">{user?.storeName || 'Customer'}</p>
+                </div>
+                <Button variant="ghost" size="sm" onClick={handleLogout}>
+                  <LogOut className="w-4 h-4 mr-2" /> Logout
+                </Button>
+              </div>
+            </div>
+          </nav>
+        )}
+      </div>
+    </header>
+  );
+}
+
+// ============ CATEGORY PAGE ============
+function CategoryPage({ onSelectCategory }) {
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/categories').then(data => {
+      if (!cancelled) setCategories(Array.isArray(data) ? data : []);
+    }).catch(() => {
+      toast.error('Failed to load categories');
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="container mx-auto px-4 py-6">
+      <div className="mb-6">
+        <h2 className="text-2xl font-bold">Shop by Category</h2>
+        <p className="text-muted-foreground">Browse our wide range of products</p>
+      </div>
+      {categories.length === 0 ? (
+        <Card className="p-8 text-center">
+          <p className="text-muted-foreground">No categories available</p>
+          <Button className="mt-4" onClick={() => api.post('/seed', {})}>Seed Demo Data</Button>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {categories.map(category => (
+            <Card key={category.id} className="cursor-pointer hover:shadow-lg transition-shadow overflow-hidden group"
+              onClick={() => onSelectCategory(category)}>
+              <div className="aspect-video bg-muted relative overflow-hidden">
+                <img
+                  src={category.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400'}
+                  alt={category.name}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                />
+              </div>
+              <CardContent className="p-4">
+                <h3 className="font-semibold text-lg">{category.name}</h3>
+                <p className="text-sm text-muted-foreground line-clamp-2">{category.description}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============ SUBCATEGORY PAGE ============
+function SubcategoryPage({ category, onSelectSubcategory, onBack }) {
+  const [subcategories, setSubcategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    api.get(`/subcategories?categoryId=${category.id}`).then(data => {
+      if (!cancelled) setSubcategories(Array.isArray(data) ? data : []);
+    }).catch(() => {
+      toast.error('Failed to load subcategories');
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [category.id]);
+
+  return (
+    <div className="container mx-auto px-4 py-6">
+      <Button variant="ghost" onClick={onBack} className="mb-4">
+        <ChevronLeft className="w-4 h-4 mr-2" /> Back to Categories
+      </Button>
+      <div className="mb-6">
+        <h2 className="text-2xl font-bold">{category.name}</h2>
+        <p className="text-muted-foreground">Select a subcategory</p>
+      </div>
+      {loading ? (
+        <div className="flex items-center justify-center py-20">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        </div>
+      ) : subcategories.length === 0 ? (
+        <Card className="p-8 text-center">
+          <p className="text-muted-foreground">No subcategories available</p>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+          {subcategories.map(sub => (
+            <Card key={sub.id} className="cursor-pointer hover:shadow-md hover:border-primary transition-all"
+              onClick={() => onSelectSubcategory(sub)}>
+              <CardContent className="p-4 text-center">
+                <div className="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-3">
+                  <Package className="w-6 h-6 text-primary" />
+                </div>
+                <h3 className="font-medium text-sm">{sub.name}</h3>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============ PRODUCT PAGE ============
+function ProductPage({ subcategory, category, onBack }) {
+  const { addToCart } = useApp();
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedVariant, setSelectedVariant] = useState(null);
+  const [quantity, setQuantity] = useState(1);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    api.get(`/products?subcategoryId=${subcategory.id}`).then(data => {
+      if (!cancelled) setProducts(Array.isArray(data) ? data : []);
+    }).catch(() => {
+      toast.error('Failed to load products');
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [subcategory.id]);
+
+  const handleAddToCart = () => {
+    if (!selectedVariant) { toast.error('Please select a variant'); return; }
+    addToCart(selectedProduct, selectedVariant, quantity);
+    setSelectedProduct(null);
+    setSelectedVariant(null);
+    setQuantity(1);
+  };
+
+  return (
+    <div className="container mx-auto px-4 py-6">
+      <Button variant="ghost" onClick={onBack} className="mb-4">
+        <ChevronLeft className="w-4 h-4 mr-2" /> Back to {category.name}
+      </Button>
+      <div className="mb-6">
+        <h2 className="text-2xl font-bold">{subcategory.name}</h2>
+        <p className="text-muted-foreground">Browse products</p>
+      </div>
+      {loading ? (
+        <div className="flex items-center justify-center py-20">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        </div>
+      ) : products.length === 0 ? (
+        <Card className="p-8 text-center"><p className="text-muted-foreground">No products available</p></Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {products.map(product => (
+            <Card key={product.id} className="overflow-hidden">
+              <div className="aspect-square bg-muted">
+                <img
+                  src={product.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'}
+                  alt={product.name} className="w-full h-full object-cover"
+                />
+              </div>
+              <CardContent className="p-4">
+                <h3 className="font-semibold mb-1">{product.name}</h3>
+                <p className="text-sm text-muted-foreground line-clamp-2 mb-3">{product.description}</p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Starting from</p>
+                    <p className="font-bold text-lg">₹{Math.min(...product.variants.map(v => v.price))}</p>
+                  </div>
+                  <Button size="sm" onClick={() => { setSelectedProduct(product); setSelectedVariant(null); setQuantity(1); }}>
+                    Add
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={!!selectedProduct} onOpenChange={() => setSelectedProduct(null)}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{selectedProduct?.name}</DialogTitle>
+            <DialogDescription>{selectedProduct?.description}</DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            <Label className="mb-3 block font-semibold">Select Variant</Label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {selectedProduct?.variants?.map(variant => (
+                <button key={variant.id}
+                  className={`p-3 rounded-lg border-2 text-left transition-all ${
+                    selectedVariant?.id === variant.id ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
+                  }`}
+                  onClick={() => setSelectedVariant(variant)}>
+                  <div className="font-medium">{variant.name}</div>
+                  <div className="text-primary font-bold">₹{variant.price}</div>
+                  {variant.stock && <div className="text-xs text-muted-foreground">Stock: {variant.stock}</div>}
+                </button>
+              ))}
+            </div>
+            {selectedVariant && (
+              <div className="mt-6 space-y-4">
+                <div className="flex gap-4 p-4 bg-muted/50 rounded-lg border">
+                  {selectedVariant.image && (
+                    <div className="w-24 h-24 flex-shrink-0 rounded-lg overflow-hidden bg-white">
+                      <img src={selectedVariant.image} alt={selectedVariant.name} className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                  <div className="flex-1">
+                    <h4 className="font-semibold text-lg">{selectedVariant.name}</h4>
+                    {selectedVariant.description && (
+                      <p className="text-sm text-muted-foreground mt-1">{selectedVariant.description}</p>
+                    )}
+                    <div className="mt-2">
+                      <Badge variant="outline" className="mr-2">Price: ₹{selectedVariant.price}</Badge>
+                      {selectedVariant.stock && (
+                        <Badge variant={selectedVariant.stock > 20 ? 'secondary' : 'destructive'}>
+                          {selectedVariant.stock > 20 ? 'In Stock' : `Only ${selectedVariant.stock} left`}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <Label className="mb-3 block">Quantity</Label>
+                  <div className="flex items-center gap-3">
+                    <Button variant="outline" size="icon" onClick={() => setQuantity(Math.max(1, quantity - 1))}>
+                      <Minus className="w-4 h-4" />
+                    </Button>
+                    <span className="text-xl font-semibold w-12 text-center">{quantity}</span>
+                    <Button variant="outline" size="icon" onClick={() => setQuantity(quantity + 1)}>
+                      <Plus className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="p-4 bg-primary/5 rounded-lg border border-primary/20">
+                  <div className="flex justify-between text-sm"><span>Price per unit</span><span>₹{selectedVariant.price}</span></div>
+                  <div className="flex justify-between text-sm mt-1"><span>Quantity</span><span>× {quantity}</span></div>
+                  <Separator className="my-2" />
+                  <div className="flex justify-between font-bold text-lg">
+                    <span>Total</span><span className="text-primary">₹{selectedVariant.price * quantity}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedProduct(null)}>Cancel</Button>
+            <Button onClick={handleAddToCart} disabled={!selectedVariant}>
+              <ShoppingCart className="w-4 h-4 mr-2" /> Add to Cart
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// ============ CART PAGE ============
+function CartPage({ onCheckout, onBack }) {
+  const { cart, updateCartQuantity, removeFromCart, cartTotal } = useApp();
+
+  if (cart.length === 0) {
+    return (
+      <div className="container mx-auto px-4 py-6">
+        <Button variant="ghost" onClick={onBack} className="mb-4">
+          <ChevronLeft className="w-4 h-4 mr-2" /> Continue Shopping
+        </Button>
+        <Card className="p-12 text-center">
+          <ShoppingCart className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
+          <h3 className="text-xl font-semibold mb-2">Your cart is empty</h3>
+          <p className="text-muted-foreground mb-4">Add products to get started</p>
+          <Button onClick={onBack}>Browse Products</Button>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container mx-auto px-4 py-6">
+      <Button variant="ghost" onClick={onBack} className="mb-4">
+        <ChevronLeft className="w-4 h-4 mr-2" /> Continue Shopping
+      </Button>
+      <div className="mb-6">
+        <h2 className="text-2xl font-bold">Shopping Cart</h2>
+        <p className="text-muted-foreground">{cart.length} items in cart</p>
+      </div>
+      <div className="grid lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-4">
+          {cart.map((item) => (
+            <Card key={`${item.productId}-${item.variantId}`} className="p-4">
+              <div className="flex gap-4">
+                <div className="w-20 h-20 bg-muted rounded-lg overflow-hidden flex-shrink-0">
+                  <img src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'}
+                    alt={item.productName} className="w-full h-full object-cover" />
+                </div>
+                <div className="flex-1">
+                  <h3 className="font-semibold">{item.productName}</h3>
+                  <p className="text-sm text-muted-foreground">Variant: {item.variantName}</p>
+                  <p className="font-medium text-primary">₹{item.price} each</p>
+                </div>
+                <div className="flex flex-col items-end gap-2">
+                  <Button variant="ghost" size="icon" className="h-8 w-8"
+                    onClick={() => removeFromCart(item.productId, item.variantId)}>
+                    <Trash2 className="w-4 h-4 text-destructive" />
+                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" size="icon" className="h-8 w-8"
+                      onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity - 1)}>
+                      <Minus className="w-3 h-3" />
+                    </Button>
+                    <span className="w-8 text-center font-medium">{item.quantity}</span>
+                    <Button variant="outline" size="icon" className="h-8 w-8"
+                      onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
+                      <Plus className="w-3 h-3" />
+                    </Button>
+                  </div>
+                  <p className="font-bold">₹{item.price * item.quantity}</p>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+        <div>
+          <Card className="p-6 sticky top-24">
+            <h3 className="font-semibold text-lg mb-4">Order Summary</h3>
+            <div className="space-y-3">
+              <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>₹{cartTotal}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Shipping</span><span className="text-green-600">Free</span></div>
+              <Separator />
+              <div className="flex justify-between text-lg font-bold"><span>Total</span><span>₹{cartTotal}</span></div>
+            </div>
+            <Button className="w-full mt-6" size="lg" onClick={onCheckout}>Proceed to Checkout</Button>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============ CHECKOUT PAGE ============
+function CheckoutPage({ onSuccess, onBack }) {
+  const { user, cart, cartTotal, clearCart } = useApp();
+  const [loading, setLoading] = useState(false);
+  const [form, setForm] = useState({
+    name: user?.name || '', storeName: user?.storeName || '',
+    phone: user?.phone || '', address: user?.address || '',
+    transportMode: 'standard'
+  });
+
+  const handlePlaceOrder = async () => {
+    if (!form.name || !form.phone || !form.address) {
+      toast.error('Please fill all required fields');
+      return;
+    }
+    setLoading(true);
+    try {
+      const order = await api.post('/orders', {
+        userId: user?.id, items: cart, customerDetails: form,
+        totalAmount: cartTotal, transportMode: form.transportMode
+      });
+      if (order.id) {
+        clearCart();
+        toast.success('Order placed successfully!');
+        onSuccess(order);
+      } else {
+        toast.error('Failed to place order');
+      }
+    } catch {
+      toast.error('Failed to place order');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="container mx-auto px-4 py-6">
+      <Button variant="ghost" onClick={onBack} className="mb-4">
+        <ChevronLeft className="w-4 h-4 mr-2" /> Back to Cart
+      </Button>
+      <div className="mb-6">
+        <h2 className="text-2xl font-bold">Checkout</h2>
+        <p className="text-muted-foreground">Complete your order</p>
+      </div>
+      <div className="grid lg:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          <Card className="p-6">
+            <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
+              <User className="w-5 h-5" /> Customer Details
+            </h3>
+            <div className="space-y-4">
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="name">Name *</Label>
+                  <Input id="name" placeholder="Your name" value={form.name}
+                    onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="phone">Phone *</Label>
+                  <Input id="phone" placeholder="Phone number" value={form.phone}
+                    onChange={(e) => setForm(prev => ({ ...prev, phone: e.target.value }))} />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="storeName">Store Name</Label>
+                <Input id="storeName" placeholder="Your store name" value={form.storeName}
+                  onChange={(e) => setForm(prev => ({ ...prev, storeName: e.target.value }))} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="address">Delivery Address *</Label>
+                <Input id="address" placeholder="Full delivery address" value={form.address}
+                  onChange={(e) => setForm(prev => ({ ...prev, address: e.target.value }))} />
+              </div>
+              <div className="space-y-2">
+                <Label>Transport Mode</Label>
+                <Select value={form.transportMode} onValueChange={(v) => setForm(prev => ({ ...prev, transportMode: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="standard">Standard Delivery</SelectItem>
+                    <SelectItem value="express">Express Delivery</SelectItem>
+                    <SelectItem value="pickup">Self Pickup</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </Card>
+          <Card className="p-6">
+            <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
+              <CreditCard className="w-5 h-5" /> Payment
+            </h3>
+            <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+              <p className="text-sm text-yellow-800">
+                <strong>Demo Mode:</strong> Payment gateway integration is mocked. Click "Place Order" to simulate a successful payment.
+              </p>
+            </div>
+          </Card>
+        </div>
+        <div>
+          <Card className="p-6 sticky top-24">
+            <h3 className="font-semibold text-lg mb-4">Order Summary</h3>
+            <div className="max-h-64 overflow-y-auto space-y-3 mb-4">
+              {cart.map(item => (
+                <div key={`${item.productId}-${item.variantId}`} className="flex justify-between text-sm">
+                  <span className="flex-1">{item.productName} ({item.variantName}) x {item.quantity}</span>
+                  <span className="font-medium">₹{item.price * item.quantity}</span>
+                </div>
+              ))}
+            </div>
+            <Separator className="my-4" />
+            <div className="space-y-2">
+              <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>₹{cartTotal}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Shipping</span><span className="text-green-600">Free</span></div>
+              <div className="flex justify-between text-lg font-bold pt-2 border-t"><span>Total</span><span>₹{cartTotal}</span></div>
+            </div>
+            <Button className="w-full mt-6" size="lg" onClick={handlePlaceOrder} disabled={loading}>
+              {loading ? 'Processing...' : 'Place Order'}
+            </Button>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============ ORDER SUCCESS PAGE ============
+function OrderSuccessPage({ order, onContinue }) {
+  return (
+    <div className="container mx-auto px-4 py-12">
+      <Card className="max-w-lg mx-auto p-8 text-center">
+        <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
+          <CheckCircle className="w-10 h-10 text-green-600" />
+        </div>
+        <h2 className="text-2xl font-bold mb-2">Order Placed Successfully!</h2>
+        <p className="text-muted-foreground mb-6">Thank you for your order</p>
+        <div className="bg-muted p-4 rounded-lg mb-6">
+          <p className="text-sm text-muted-foreground">Order Number</p>
+          <p className="text-xl font-bold">{order.orderNumber}</p>
+        </div>
+        <div className="grid grid-cols-2 gap-4 text-left mb-6">
+          <div>
+            <p className="text-sm text-muted-foreground">Status</p>
+            <Badge variant="secondary">{order.status}</Badge>
+          </div>
+          <div>
+            <p className="text-sm text-muted-foreground">Total Amount</p>
+            <p className="font-bold">₹{order.totalAmount}</p>
+          </div>
+        </div>
+        <Button className="w-full" onClick={onContinue}>Continue Shopping</Button>
+      </Card>
+    </div>
+  );
+}
+
+// ============ ORDERS PAGE ============
+function OrdersPage({ onBack }) {
+  const { user } = useApp();
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get(`/orders?userId=${user?.id}`).then(data => {
+      if (!cancelled) setOrders(Array.isArray(data) ? data : []);
+    }).catch(() => {
+      toast.error('Failed to load orders');
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [user?.id]);
+
+  const getStatusColor = (status) => {
+    const map = { pending: 'bg-yellow-100 text-yellow-800', confirmed: 'bg-purple-100 text-purple-800',
+      shipped: 'bg-purple-100 text-purple-800', delivered: 'bg-green-100 text-green-800',
+      cancelled: 'bg-red-100 text-red-800' };
+    return map[status] || 'bg-gray-100 text-gray-800';
+  };
+
+  const getPaymentStatusColor = (status) => {
+    const map = { paid: 'bg-green-100 text-green-800', pending: 'bg-yellow-100 text-yellow-800', failed: 'bg-red-100 text-red-800' };
+    return map[status] || 'bg-gray-100 text-gray-800';
+  };
+
+  return (
+    <div className="container mx-auto px-4 py-6">
+      <Button variant="ghost" onClick={onBack} className="mb-4">
+        <ChevronLeft className="w-4 h-4 mr-2" /> Back
+      </Button>
+      <div className="mb-6">
+        <h2 className="text-2xl font-bold">My Orders</h2>
+        <p className="text-muted-foreground">Track your order history</p>
+      </div>
+      {loading ? (
+        <div className="flex items-center justify-center py-20">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        </div>
+      ) : orders.length === 0 ? (
+        <Card className="p-8 text-center">
+          <ShoppingBag className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
+          <h3 className="text-xl font-semibold mb-2">No orders yet</h3>
+          <p className="text-muted-foreground">Start shopping to see your orders here</p>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {orders.map(order => (
+            <Card key={order.id} className="p-4 cursor-pointer hover:shadow-md transition-shadow"
+              onClick={() => setSelectedOrder(order)}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <p className="font-semibold text-primary hover:underline">{order.orderNumber}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                </div>
+                <div className="flex items-center gap-4">
+                  <Badge className={getStatusColor(order.status)}>{order.status}</Badge>
+                  <p className="font-bold">₹{order.totalAmount}</p>
+                  <Eye className="w-4 h-4 text-muted-foreground" />
+                </div>
+              </div>
+              <Separator className="my-3" />
+              <div className="flex items-center gap-4">
+                <div className="flex -space-x-2">
+                  {order.items?.slice(0, 3).map((item, idx) => (
+                    <div key={idx} className="w-8 h-8 rounded-full border-2 border-white overflow-hidden bg-muted">
+                      <img src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'}
+                        alt={item.productName} className="w-full h-full object-cover" />
+                    </div>
+                  ))}
+                  {order.items?.length > 3 && (
+                    <div className="w-8 h-8 rounded-full border-2 border-white bg-muted flex items-center justify-center text-xs font-medium">
+                      +{order.items.length - 3}
+                    </div>
+                  )}
+                </div>
+                <span className="text-sm text-muted-foreground">{order.items?.length || 0} items • Click to view details</span>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={!!selectedOrder} onOpenChange={() => setSelectedOrder(null)}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShoppingBag className="w-5 h-5" /> Order Details
+            </DialogTitle>
+            <DialogDescription>{selectedOrder?.orderNumber}</DialogDescription>
+          </DialogHeader>
+          {selectedOrder && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                {[
+                  { label: 'Order Status', content: <Badge className={getStatusColor(selectedOrder.status)}>{selectedOrder.status}</Badge> },
+                  { label: 'Payment Status', content: <Badge className={getPaymentStatusColor(selectedOrder.paymentStatus || 'pending')}>{selectedOrder.paymentStatus || 'Pending'}</Badge> },
+                  { label: 'Order Date', content: <p className="font-medium text-sm">{new Date(selectedOrder.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p> },
+                  { label: 'Transport', content: <p className="font-medium text-sm capitalize">{selectedOrder.transportMode || 'Standard'}</p> },
+                ].map(({ label, content }) => (
+                  <div key={label} className="text-center p-3 bg-muted rounded-lg">
+                    <p className="text-xs text-muted-foreground mb-1">{label}</p>
+                    {content}
+                  </div>
+                ))}
+              </div>
+              <div>
+                <h4 className="font-semibold mb-3 flex items-center gap-2">
+                  <Package className="w-4 h-4" /> Order Items
+                </h4>
+                <div className="space-y-3">
+                  {selectedOrder.items?.map((item, idx) => (
+                    <div key={idx} className="flex gap-4 p-3 border rounded-lg">
+                      <div className="w-16 h-16 bg-muted rounded-lg overflow-hidden flex-shrink-0">
+                        <img src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'}
+                          alt={item.productName} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="font-medium">{item.productName}</p>
+                        <p className="text-sm text-muted-foreground">Variant: {item.variantName}</p>
+                        <div className="flex items-center justify-between mt-1">
+                          <span className="text-sm">₹{item.price} × {item.quantity}</span>
+                          <span className="font-semibold">₹{item.price * item.quantity}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4 p-4 bg-muted/50 rounded-lg space-y-2">
+                  <div className="flex justify-between text-sm"><span className="text-muted-foreground">Shipping</span><span className="text-green-600">Free</span></div>
+                  <Separator className="my-2" />
+                  <div className="flex justify-between text-lg font-bold"><span>Total</span><span>₹{selectedOrder.totalAmount}</span></div>
+                </div>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="p-4 border rounded-lg">
+                  <h4 className="font-semibold mb-2 flex items-center gap-2">
+                    <User className="w-4 h-4" /> Customer Details
+                  </h4>
+                  <div className="text-sm space-y-1">
+                    <p><span className="text-muted-foreground">Name:</span> {selectedOrder.customerDetails?.name || 'N/A'}</p>
+                    <p><span className="text-muted-foreground">Phone:</span> {selectedOrder.customerDetails?.phone || 'N/A'}</p>
+                    <p><span className="text-muted-foreground">Store:</span> {selectedOrder.customerDetails?.storeName || 'N/A'}</p>
+                  </div>
+                </div>
+                <div className="p-4 border rounded-lg">
+                  <h4 className="font-semibold mb-2 flex items-center gap-2">
+                    <MapPin className="w-4 h-4" /> Delivery Address
+                  </h4>
+                  <p className="text-sm">{selectedOrder.customerDetails?.address || 'N/A'}</p>
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedOrder(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// ============ SHOP VIEW (main page component) ============
+export default function CategoriesPage() {
+  const { user, logout, isLoading } = useApp();
+  const router = useRouter();
+  const [page, setPage] = useState('categories');
+  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [selectedSubcategory, setSelectedSubcategory] = useState(null);
+  const [lastOrder, setLastOrder] = useState(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  // Auth guard
+  useEffect(() => {
+    if (!isLoading && !user) {
+      router.replace('/login');
+    }
+  }, [user, isLoading, router]);
+
+  // Show onboarding for new users (no name set)
+  useEffect(() => {
+    if (user && !user.name) {
+      setShowOnboarding(true);
+    }
+  }, [user]);
+
+  const navigate = (newPage) => {
+    setPage(newPage);
+    if (newPage === 'categories') {
+      setSelectedCategory(null);
+      setSelectedSubcategory(null);
+    }
+  };
+
+  if (isLoading || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
+
+  const renderPage = () => {
+    switch (page) {
+      case 'categories':
+        return (
+          <CategoryPage onSelectCategory={(cat) => { setSelectedCategory(cat); setPage('subcategories'); }} />
+        );
+      case 'subcategories':
+        return (
+          <SubcategoryPage category={selectedCategory}
+            onSelectSubcategory={(sub) => { setSelectedSubcategory(sub); setPage('products'); }}
+            onBack={() => navigate('categories')} />
+        );
+      case 'products':
+        return (
+          <ProductPage subcategory={selectedSubcategory} category={selectedCategory}
+            onBack={() => setPage('subcategories')} />
+        );
+      case 'cart':
+        return <CartPage onCheckout={() => setPage('checkout')} onBack={() => navigate('categories')} />;
+      case 'checkout':
+        return (
+          <CheckoutPage onSuccess={(order) => { setLastOrder(order); setPage('success'); }}
+            onBack={() => setPage('cart')} />
+        );
+      case 'success':
+        return <OrderSuccessPage order={lastOrder} onContinue={() => navigate('categories')} />;
+      case 'orders':
+        return <OrdersPage onBack={() => navigate('categories')} />;
+      default:
+        return <CategoryPage onSelectCategory={(cat) => { setSelectedCategory(cat); setPage('subcategories'); }} />;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-muted/30">
+      <Header
+        onNavigate={navigate}
+        currentPage={page}
+        onSwitchToAdmin={user?.isAdmin ? () => router.push('/admin') : null}
+      />
+      {renderPage()}
+      <OnboardingDialog open={showOnboarding} onComplete={() => setShowOnboarding(false)} />
+    </div>
+  );
+}

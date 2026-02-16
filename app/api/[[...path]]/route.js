@@ -14,6 +14,26 @@ function jsonResponse(data, status = 200) {
   return NextResponse.json(data, { status, headers: corsHeaders });
 }
 
+// Extract and decode the Bearer token from request headers
+function extractToken(request) {
+  const auth = request.headers.get('Authorization');
+  if (!auth || !auth.startsWith('Bearer ')) return null;
+  try {
+    return JSON.parse(Buffer.from(auth.slice(7), 'base64').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// Returns error response if not admin, null if OK
+function requireAdmin(request) {
+  const token = extractToken(request);
+  if (!token || token.isAdmin !== true) {
+    return jsonResponse({ error: 'Admin access required' }, 403);
+  }
+  return null;
+}
+
 // ============ AUTH HANDLERS ============
 async function handleSendOTP(req) {
   const { phone } = await req.json();
@@ -30,32 +50,32 @@ async function handleVerifyOTP(req) {
   if (!phone || !otp) {
     return jsonResponse({ error: 'Phone and OTP required' }, 400);
   }
-  
+
   // Mock verification - accept 123456
   if (otp !== '123456') {
     return jsonResponse({ error: 'Invalid OTP' }, 401);
   }
-  
+
   const users = await getCollection('users');
   let user = await users.findOne({ phone });
-  
+
   if (!user) {
     // Create new user
     user = {
       id: uuidv4(),
       phone,
-      role: 'customer',
-      isNewUser: true,
+      isAdmin: false,
       createdAt: new Date().toISOString()
     };
     await users.insertOne(user);
   }
-  
-  const token = Buffer.from(JSON.stringify({ userId: user.id, phone, role: user.role })).toString('base64');
-  
+
+  const isAdmin = user.isAdmin === true;
+  const token = Buffer.from(JSON.stringify({ userId: user.id, phone, isAdmin })).toString('base64');
+
   return jsonResponse({
     success: true,
-    user: { id: user.id, phone: user.phone, role: user.role, name: user.name, storeName: user.storeName },
+    user: { id: user.id, phone: user.phone, isAdmin, name: user.name, storeName: user.storeName, address: user.address },
     token,
     isNewUser: !user.name
   });
@@ -63,25 +83,81 @@ async function handleVerifyOTP(req) {
 
 async function handleUpdateProfile(req) {
   const { userId, name, storeName, address } = await req.json();
+  if (!name || !name.trim()) {
+    return jsonResponse({ error: 'Name is required' }, 400);
+  }
   const users = await getCollection('users');
-  
+
   await users.updateOne(
     { id: userId },
-    { $set: { name, storeName, address, updatedAt: new Date().toISOString() } }
+    { $set: { name: name.trim(), storeName, address, updatedAt: new Date().toISOString() } }
   );
-  
+
   const user = await users.findOne({ id: userId });
   return jsonResponse({ success: true, user });
 }
 
-async function handleAdminLogin(req) {
-  const { username, password } = await req.json();
-  // Demo admin credentials
-  if (username === 'admin' && password === 'admin123') {
-    const token = Buffer.from(JSON.stringify({ userId: 'admin', role: 'admin' })).toString('base64');
-    return jsonResponse({ success: true, token, user: { id: 'admin', role: 'admin', name: 'Administrator' } });
+// Create or update a user and grant admin access (used by admin to add new admins)
+async function handleCreateAdmin(req) {
+  const { phone, name, storeName, address } = await req.json();
+  if (!phone || phone.length < 10) {
+    return jsonResponse({ error: 'Valid phone number required' }, 400);
   }
-  return jsonResponse({ error: 'Invalid credentials' }, 401);
+  if (!name || !name.trim()) {
+    return jsonResponse({ error: 'Name is required' }, 400);
+  }
+
+  const users = await getCollection('users');
+  let user = await users.findOne({ phone });
+
+  if (user) {
+    if (user.isAdmin === true) {
+      return jsonResponse({ error: 'User is already an admin' }, 409);
+    }
+    // Update existing user to admin + fill any provided profile fields
+    const updates = { isAdmin: true, updatedAt: new Date().toISOString() };
+    if (name) updates.name = name.trim();
+    if (storeName) updates.storeName = storeName;
+    if (address) updates.address = address;
+    await users.updateOne({ id: user.id }, { $set: updates });
+  } else {
+    // Create new user with admin flag
+    user = {
+      id: uuidv4(),
+      phone,
+      name: name.trim(),
+      storeName: storeName || null,
+      address: address || null,
+      isAdmin: true,
+      createdAt: new Date().toISOString()
+    };
+    await users.insertOne(user);
+  }
+
+  const updated = await users.findOne({ phone });
+  return jsonResponse({ success: true, user: updated }, 201);
+}
+
+async function handleMakeAdmin(req, userId) {
+  const { isAdmin } = await req.json();
+  const users = await getCollection('users');
+
+  const user = await users.findOne({ id: userId });
+  if (!user) {
+    return jsonResponse({ error: 'User not found' }, 404);
+  }
+
+  if (isAdmin && user.isAdmin === true) {
+    return jsonResponse({ error: 'User is already an admin' }, 409);
+  }
+
+  await users.updateOne(
+    { id: userId },
+    { $set: { isAdmin: isAdmin === true, updatedAt: new Date().toISOString() } }
+  );
+
+  const updated = await users.findOne({ id: userId });
+  return jsonResponse({ success: true, user: updated });
 }
 
 // ============ CATEGORY HANDLERS ============
@@ -419,15 +495,24 @@ export async function GET(request, { params }) {
         return handleGetOrder(path[1]);
       }
       const userId = searchParams.get('userId');
-      const isAdmin = searchParams.get('admin') === 'true';
-      return handleGetOrders(userId, isAdmin);
+      const isAdminQuery = searchParams.get('admin') === 'true';
+      // Fetching all orders requires admin
+      if (isAdminQuery) {
+        const authErr = requireAdmin(request);
+        if (authErr) return authErr;
+      }
+      return handleGetOrders(userId, isAdminQuery);
     }
     
     if (path[0] === 'admin' && path[1] === 'stats') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleGetStats();
     }
-    
+
     if (path[0] === 'users') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       const users = await getCollection('users');
       const result = await users.find().toArray();
       return jsonResponse(result);
@@ -450,30 +535,43 @@ export async function POST(request, { params }) {
       if (path[1] === 'send-otp') return handleSendOTP(request);
       if (path[1] === 'verify-otp') return handleVerifyOTP(request);
       if (path[1] === 'update-profile') return handleUpdateProfile(request);
-      if (path[1] === 'admin-login') return handleAdminLogin(request);
     }
     
     if (path[0] === 'categories') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleCreateCategory(request);
     }
-    
+
     if (path[0] === 'subcategories') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleCreateSubcategory(request);
     }
-    
+
     if (path[0] === 'products') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleCreateProduct(request);
     }
-    
+
     if (path[0] === 'cart') {
       return handleUpdateCart(request);
     }
-    
+
     if (path[0] === 'orders') {
       return handleCreateOrder(request);
     }
-    
+
+    if (path[0] === 'users') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
+      return handleCreateAdmin(request);
+    }
+
     if (path[0] === 'seed') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       const { searchParams } = new URL(request.url);
       const force = searchParams.get('force') === 'true';
       return handleSeedData(force);
@@ -493,21 +591,35 @@ export async function PUT(request, { params }) {
     await connectToDatabase();
     
     if (path[0] === 'categories' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleUpdateCategory(request, path[1]);
     }
-    
+
     if (path[0] === 'subcategories' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleUpdateSubcategory(request, path[1]);
     }
-    
+
     if (path[0] === 'products' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleUpdateProduct(request, path[1]);
     }
-    
+
     if (path[0] === 'orders' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleUpdateOrderStatus(request, path[1]);
     }
-    
+
+    if (path[0] === 'users' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
+      return handleMakeAdmin(request, path[1]);
+    }
+
     return jsonResponse({ error: 'Not found' }, 404);
   } catch (error) {
     console.error('API Error:', error);
@@ -523,17 +635,23 @@ export async function DELETE(request, { params }) {
     await connectToDatabase();
     
     if (path[0] === 'categories' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleDeleteCategory(path[1]);
     }
-    
+
     if (path[0] === 'subcategories' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleDeleteSubcategory(path[1]);
     }
-    
+
     if (path[0] === 'products' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
       return handleDeleteProduct(path[1]);
     }
-    
+
     if (path[0] === 'cart') {
       const userId = searchParams.get('userId');
       return handleClearCart(userId);

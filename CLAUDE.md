@@ -23,7 +23,7 @@ A B2B ordering platform built with **Next.js 14** and **Firebase (Firestore)**. 
 ## Project Structure
 
 ```
-FIREBASE_READY_PROJECT/
+
 ├── app/
 │   ├── api/[[...path]]/route.js   ← All API endpoints (GET/POST/PUT/DELETE)
 │   ├── page.js                    ← Entire frontend SPA (~27KB, client component)
@@ -101,7 +101,7 @@ appId: "1:604789417515:web:c7afe6a25c9f4b20f76c6e"
 
 | Collection | Key Fields |
 |---|---|
-| `users` | id, phone, role, name, storeName, address |
+| `users` | id, phone, isAdmin, name, storeName, address |
 | `categories` | id, name, isActive |
 | `subcategories` | id, categoryId, name, isActive |
 | `products` | id, subcategoryId, name, variants[], isActive |
@@ -116,9 +116,8 @@ All routes are under `/api/[...path]`. Auth uses a base64-encoded token.
 
 ### Auth
 - `POST /api/auth/send-otp` — sends OTP (dev: always returns 123456)
-- `POST /api/auth/verify-otp` — verify OTP, creates user if new
+- `POST /api/auth/verify-otp` — verify OTP, creates user if new; returns `isAdmin` flag
 - `POST /api/auth/update-profile` — set name/storeName/address
-- `POST /api/auth/admin-login` — credentials: `admin` / `admin123`
 
 ### Categories
 - `GET /api/categories`
@@ -150,9 +149,13 @@ All routes are under `/api/[...path]`. Auth uses a base64-encoded token.
 - `POST /api/orders` — `{ userId, items, totalAmount, deliveryAddress }`
 - `PUT /api/orders/:id` — `{ status, paymentStatus }`
 
+### Users (admin-only)
+- `GET /api/users` — list all users
+- `POST /api/users` — `{ phone, name?, storeName?, address? }` — create/upsert user and grant admin (409 if already admin)
+- `PUT /api/users/:id` — `{ isAdmin: true/false }` — grant/revoke admin access (409 if already admin)
+
 ### Admin & Utility
 - `GET /api/admin/stats`
-- `GET /api/users`
 - `POST /api/seed` — seeds DB with sample data (no-op if already seeded)
 - `GET /api/health`
 
@@ -170,10 +173,15 @@ The app deploys as a full SSR Next.js app using Firebase's web frameworks experi
 ### API Routes
 The API routes (`route.js`) use `lib/firestore-db.js` which is a Firestore adapter matching the MongoDB API shape (`findOne`, `find`, `insertOne`, etc.).
 
-### Authentication
-- Customer: phone number → OTP (hardcoded `123456` in dev)
-- Admin: username `admin`, password `admin123`
-- Token is base64-encoded JSON stored in localStorage
+### Authentication & Guards
+- All users log in via phone OTP (hardcoded `123456` in dev)
+- Users with `isAdmin: true` in Firestore get admin panel access
+- Admin can also switch to customer/shop view via "View Shop" button
+- Token is base64-encoded JSON `{ userId, phone, isAdmin }` stored in localStorage
+- API sends token as `Authorization: Bearer <token>` header on every request
+- Admin-only API endpoints: categories/subcategories/products (write), orders (all), users, admin/stats, seed — return 403 if not admin
+- To create the first admin: manually set `isAdmin: true` on a user document in Firestore console
+- Once first admin exists, they can grant admin to others via "Add Admin" button in Users tab (full form: phone + name + storeName + address)
 
 ### Soft Deletes
 Categories, subcategories, and products are never hard-deleted. `isActive: false` is set instead.
@@ -213,3 +221,5 @@ allow write: if request.auth.token.admin == true;
 | `firebase deploy` fails | Ensure Blaze plan is active and `firebase experiments:enable webframeworks` has been run |
 | Firestore permission denied | Check `firestore.rules` — in dev should be `allow read, write: if true` |
 | OTP never works | In dev, always use `123456`. For real OTP enable Firebase Phone Auth in console |
+| Can't access admin panel | Set `isAdmin: true` on the user doc in Firestore console for the first admin |
+| "User is already an admin" error | The user already has `isAdmin: true` — no action needed |

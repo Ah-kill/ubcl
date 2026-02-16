@@ -1,0 +1,780 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { toast } from 'sonner';
+import {
+  ShoppingCart, Package, User, MapPin, Plus, Trash2, LogOut,
+  LayoutDashboard, Users, ShoppingBag, Grid, AlertCircle, Edit
+} from 'lucide-react';
+import { useApp, api } from '@/app/providers';
+
+export default function AdminPage() {
+  const { user, logout, isLoading } = useApp();
+  const router = useRouter();
+
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [stats, setStats] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [subcategories, setSubcategories] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Add admin form
+  const [showAddAdminModal, setShowAddAdminModal] = useState(false);
+  const [addAdminForm, setAddAdminForm] = useState({ phone: '', name: '', storeName: '', address: '' });
+  const [addAdminLoading, setAddAdminLoading] = useState(false);
+
+  // Modal states
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [showSubcategoryModal, setShowSubcategoryModal] = useState(false);
+  const [showProductModal, setShowProductModal] = useState(false);
+  const [showOrderDetailModal, setShowOrderDetailModal] = useState(false);
+  const [editingCategory, setEditingCategory] = useState(null);
+  const [editingSubcategory, setEditingSubcategory] = useState(null);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
+
+  // Form states
+  const [categoryForm, setCategoryForm] = useState({ name: '', description: '', image: '' });
+  const [subcategoryForm, setSubcategoryForm] = useState({ name: '', categoryId: '', description: '' });
+  const [productForm, setProductForm] = useState({
+    name: '', description: '', image: '', subcategoryId: '',
+    variants: [{ name: 'LSD', price: 0, stock: 100 }]
+  });
+
+  // Auth guard
+  useEffect(() => {
+    if (!isLoading) {
+      if (!user) { router.replace('/login'); return; }
+      if (!user.isAdmin) { router.replace('/categories'); return; }
+    }
+  }, [user, isLoading, router]);
+
+  useEffect(() => {
+    if (user?.isAdmin) loadAdminData();
+  }, [user]);
+
+  const loadAdminData = async () => {
+    try {
+      const [statsData, catsData, subcatsData, prodsData, ordersData, usersData] = await Promise.all([
+        api.get('/admin/stats'),
+        api.get('/categories'),
+        api.get('/subcategories'),
+        api.get('/products'),
+        api.get('/orders?admin=true'),
+        api.get('/users')
+      ]);
+      setStats(statsData);
+      setCategories(Array.isArray(catsData) ? catsData : []);
+      setSubcategories(Array.isArray(subcatsData) ? subcatsData : []);
+      setProducts(Array.isArray(prodsData) ? prodsData : []);
+      setOrders(Array.isArray(ordersData) ? ordersData : []);
+      setUsers(Array.isArray(usersData) ? usersData : []);
+    } catch {
+      toast.error('Failed to load admin data');
+    }
+    setLoading(false);
+  };
+
+  const refreshCatalog = async () => {
+    const [catsData, subcatsData, statsData] = await Promise.all([
+      api.get('/categories'), api.get('/subcategories'), api.get('/admin/stats')
+    ]);
+    setCategories(Array.isArray(catsData) ? catsData : []);
+    setSubcategories(Array.isArray(subcatsData) ? subcatsData : []);
+    setStats(statsData);
+  };
+
+  const refreshProducts = async () => {
+    const [prodsData, statsData] = await Promise.all([api.get('/products'), api.get('/admin/stats')]);
+    setProducts(Array.isArray(prodsData) ? prodsData : []);
+    setStats(statsData);
+  };
+
+  const refreshOrders = async () => {
+    const [ordersData, statsData] = await Promise.all([api.get('/orders?admin=true'), api.get('/admin/stats')]);
+    setOrders(Array.isArray(ordersData) ? ordersData : []);
+    setStats(statsData);
+  };
+
+  const refreshUsers = async () => {
+    const usersData = await api.get('/users');
+    setUsers(Array.isArray(usersData) ? usersData : []);
+  };
+
+  const handleDelete = async (type, id) => {
+    if (!confirm('Are you sure you want to delete this item?')) return;
+    try {
+      await api.delete(`/${type}/${id}`);
+      toast.success('Deleted successfully');
+      if (type === 'products') refreshProducts(); else refreshCatalog();
+    } catch { toast.error('Failed to delete'); }
+  };
+
+  const handleUpdateOrder = async (orderId, status) => {
+    try {
+      await api.put(`/orders/${orderId}`, { status });
+      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status } : o));
+      toast.success('Order updated');
+    } catch { toast.error('Failed to update order'); }
+  };
+
+  const handleMakeAdmin = async (targetUser, makeAdmin) => {
+    if (!confirm(`Are you sure you want to ${makeAdmin ? 'make this user an admin' : 'revoke admin access'}?`)) return;
+    try {
+      const result = await api.put(`/users/${targetUser.id}`, { isAdmin: makeAdmin });
+      if (result.error) { toast.error(result.error); return; }
+      toast.success(makeAdmin ? `${targetUser.name || targetUser.phone} is now an admin` : 'Admin access revoked');
+      refreshUsers();
+    } catch { toast.error('Failed to update user'); }
+  };
+
+  const handleAddAdminByPhone = async () => {
+    const phone = addAdminForm.phone.trim().replace(/\D/g, '');
+    if (phone.length < 10) { toast.error('Enter a valid 10-digit phone number'); return; }
+    if (!addAdminForm.name.trim()) { toast.error('Name is required'); return; }
+    setAddAdminLoading(true);
+    try {
+      const result = await api.post('/users', {
+        phone,
+        name: addAdminForm.name.trim() || undefined,
+        storeName: addAdminForm.storeName.trim() || undefined,
+        address: addAdminForm.address.trim() || undefined,
+      });
+      if (result.error) {
+        toast.error(result.error);
+      } else {
+        toast.success(`${result.user?.name || phone} is now an admin`);
+        setShowAddAdminModal(false);
+        setAddAdminForm({ phone: '', name: '', storeName: '', address: '' });
+        refreshUsers();
+      }
+    } catch { toast.error('Failed to add admin'); }
+    setAddAdminLoading(false);
+  };
+
+  const openCategoryModal = (category = null) => {
+    setEditingCategory(category);
+    setCategoryForm(category ? { name: category.name, description: category.description || '', image: category.image || '' } : { name: '', description: '', image: '' });
+    setShowCategoryModal(true);
+  };
+
+  const saveCategory = async () => {
+    if (!categoryForm.name) { toast.error('Category name is required'); return; }
+    try {
+      if (editingCategory) { await api.put(`/categories/${editingCategory.id}`, categoryForm); toast.success('Category updated'); }
+      else { await api.post('/categories', categoryForm); toast.success('Category created'); }
+      setShowCategoryModal(false);
+      refreshCatalog();
+    } catch { toast.error('Failed to save category'); }
+  };
+
+  const openSubcategoryModal = (subcategory = null, categoryId = '') => {
+    setEditingSubcategory(subcategory);
+    setSubcategoryForm(subcategory ? { name: subcategory.name, categoryId: subcategory.categoryId, description: subcategory.description || '' } : { name: '', categoryId, description: '' });
+    setShowSubcategoryModal(true);
+  };
+
+  const saveSubcategory = async () => {
+    if (!subcategoryForm.name || !subcategoryForm.categoryId) { toast.error('Name and category are required'); return; }
+    try {
+      if (editingSubcategory) { await api.put(`/subcategories/${editingSubcategory.id}`, subcategoryForm); toast.success('Subcategory updated'); }
+      else { await api.post('/subcategories', subcategoryForm); toast.success('Subcategory created'); }
+      setShowSubcategoryModal(false);
+      refreshCatalog();
+    } catch { toast.error('Failed to save subcategory'); }
+  };
+
+  const openProductModal = (product = null) => {
+    setEditingProduct(product);
+    setProductForm(product ? {
+      name: product.name, description: product.description || '', image: product.image || '',
+      subcategoryId: product.subcategoryId,
+      variants: product.variants || [{ name: 'LSD', description: '', image: '', price: 0, stock: 100 }]
+    } : { name: '', description: '', image: '', subcategoryId: '', variants: [{ name: 'LSD', description: '', image: '', price: 0, stock: 100 }] });
+    setShowProductModal(true);
+  };
+
+  const addVariant = () => setProductForm(prev => ({ ...prev, variants: [...prev.variants, { name: '', description: '', image: '', price: 0, stock: 100 }] }));
+  const removeVariant = (index) => setProductForm(prev => ({ ...prev, variants: prev.variants.filter((_, i) => i !== index) }));
+  const updateVariant = (index, field, value) => setProductForm(prev => ({ ...prev, variants: prev.variants.map((v, i) => i === index ? { ...v, [field]: value } : v) }));
+
+  const saveProduct = async () => {
+    if (!productForm.name || !productForm.subcategoryId) { toast.error('Name and subcategory are required'); return; }
+    try {
+      if (editingProduct) { await api.put(`/products/${editingProduct.id}`, productForm); toast.success('Product updated'); }
+      else { await api.post('/products', productForm); toast.success('Product created'); }
+      setShowProductModal(false);
+      refreshProducts();
+    } catch { toast.error('Failed to save product'); }
+  };
+
+  const getStatusColor = (status) => {
+    const map = { pending: 'bg-yellow-100 text-yellow-800', confirmed: 'bg-purple-100 text-purple-800',
+      shipped: 'bg-purple-100 text-purple-800', delivered: 'bg-green-100 text-green-800',
+      cancelled: 'bg-red-100 text-red-800' };
+    return map[status] || 'bg-gray-100 text-gray-800';
+  };
+
+  const handleLogout = () => { logout(); router.replace('/login'); };
+
+  if (isLoading || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
+
+  if (!user.isAdmin) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-muted/30">
+        <Card className="p-8 text-center max-w-sm">
+          <AlertCircle className="w-12 h-12 text-destructive mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Access Denied</h2>
+          <p className="text-muted-foreground mb-4">You don't have permission to access the admin panel.</p>
+          <Button onClick={() => router.replace('/categories')}>Go to Shop</Button>
+        </Card>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-muted/30">
+      {/* Admin Header */}
+      <header className="bg-white border-b sticky top-0 z-50">
+        <div className="container mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <img src="/logo.jpeg" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
+            <div>
+              <h1 className="font-bold">Admin Panel</h1>
+              <p className="text-xs text-muted-foreground">SDLM · {user?.name || user?.phone}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => router.push('/categories')} className="hidden sm:flex">
+              <ShoppingCart className="w-4 h-4 mr-2" /> View Shop
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleLogout}>
+              <LogOut className="w-4 h-4 mr-2" /> <span className="hidden sm:inline">Logout</span>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="container mx-auto px-4 py-6">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="mb-6 flex-wrap h-auto gap-1">
+            <TabsTrigger value="dashboard" className="flex items-center gap-1.5">
+              <LayoutDashboard className="w-4 h-4" /><span className="hidden sm:inline">Dashboard</span>
+            </TabsTrigger>
+            <TabsTrigger value="categories" className="flex items-center gap-1.5">
+              <Grid className="w-4 h-4" /><span className="hidden sm:inline">Categories</span>
+            </TabsTrigger>
+            <TabsTrigger value="products" className="flex items-center gap-1.5">
+              <Package className="w-4 h-4" /><span className="hidden sm:inline">Products</span>
+            </TabsTrigger>
+            <TabsTrigger value="orders" className="flex items-center gap-1.5">
+              <ShoppingBag className="w-4 h-4" /><span className="hidden sm:inline">Orders</span>
+            </TabsTrigger>
+            <TabsTrigger value="users" className="flex items-center gap-1.5">
+              <Users className="w-4 h-4" /><span className="hidden sm:inline">Customers</span>
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Dashboard */}
+          <TabsContent value="dashboard">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+              {[
+                { label: 'Categories', value: stats?.totalCategories || 0, icon: <Grid className="w-6 h-6 text-purple-600" />, bg: 'bg-purple-100' },
+                { label: 'Products', value: stats?.totalProducts || 0, icon: <Package className="w-6 h-6 text-green-600" />, bg: 'bg-green-100' },
+                { label: 'Orders', value: stats?.totalOrders || 0, icon: <ShoppingBag className="w-6 h-6 text-purple-600" />, bg: 'bg-purple-100' },
+                { label: 'Customers', value: stats?.totalUsers || 0, icon: <Users className="w-6 h-6 text-orange-600" />, bg: 'bg-orange-100' },
+              ].map(({ label, value, icon, bg }) => (
+                <Card key={label} className="p-6">
+                  <div className="flex items-center gap-4">
+                    <div className={`w-12 h-12 ${bg} rounded-lg flex items-center justify-center`}>{icon}</div>
+                    <div><p className="text-2xl font-bold">{value}</p><p className="text-sm text-muted-foreground">{label}</p></div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+            <Card className="p-6">
+              <h3 className="font-semibold mb-4">Recent Orders</h3>
+              {!stats?.recentOrders?.length ? (
+                <p className="text-muted-foreground text-center py-8">No orders yet</p>
+              ) : (
+                <div className="space-y-3">
+                  {stats.recentOrders.map(order => (
+                    <div key={order.id} className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
+                      <div>
+                        <p className="font-medium">{order.orderNumber}</p>
+                        <p className="text-sm text-muted-foreground">{order.customerDetails?.name || 'Customer'}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-bold">₹{order.totalAmount}</p>
+                        <Badge variant="outline">{order.status}</Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </TabsContent>
+
+          {/* Categories */}
+          <TabsContent value="categories">
+            <Card className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-semibold">Categories & Subcategories</h3>
+                <Button onClick={() => openCategoryModal()}><Plus className="w-4 h-4 mr-2" /> Add Category</Button>
+              </div>
+              <div className="space-y-4">
+                {categories.map(cat => (
+                  <div key={cat.id} className="border rounded-lg p-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-3">
+                        <img src={cat.image || 'https://via.placeholder.com/48'} alt={cat.name} className="w-12 h-12 rounded-lg object-cover" />
+                        <div>
+                          <h4 className="font-medium">{cat.name}</h4>
+                          <p className="text-sm text-muted-foreground">{cat.description}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button variant="ghost" size="icon" onClick={() => openCategoryModal(cat)}><Edit className="w-4 h-4" /></Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDelete('categories', cat.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap mt-3">
+                      {subcategories.filter(s => s.categoryId === cat.id).map(sub => (
+                        <Badge key={sub.id} variant="secondary" className="flex items-center gap-1">
+                          {sub.name}
+                          <button className="ml-1 hover:text-primary" onClick={() => openSubcategoryModal(sub)}><Edit className="w-3 h-3" /></button>
+                          <button className="hover:text-destructive" onClick={() => handleDelete('subcategories', sub.id)}>×</button>
+                        </Badge>
+                      ))}
+                      <Button variant="outline" size="sm" className="h-6 text-xs" onClick={() => openSubcategoryModal(null, cat.id)}>
+                        <Plus className="w-3 h-3 mr-1" /> Add
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </TabsContent>
+
+          {/* Products */}
+          <TabsContent value="products">
+            <Card className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-semibold">Products ({products.length})</h3>
+                <Button onClick={() => openProductModal()}><Plus className="w-4 h-4 mr-2" /> Add Product</Button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b">
+                      <th className="text-left py-3 px-2">Product</th>
+                      <th className="text-left py-3 px-2">Subcategory</th>
+                      <th className="text-left py-3 px-2">Variants</th>
+                      <th className="text-left py-3 px-2">Price Range</th>
+                      <th className="text-left py-3 px-2">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {products.map(product => (
+                      <tr key={product.id} className="border-b hover:bg-muted/50">
+                        <td className="py-3 px-2">
+                          <div className="flex items-center gap-3">
+                            <img src={product.image || 'https://via.placeholder.com/40'} alt={product.name} className="w-10 h-10 rounded object-cover" />
+                            <div>
+                              <span className="font-medium">{product.name}</span>
+                              <p className="text-xs text-muted-foreground line-clamp-1">{product.description}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-2"><span className="text-sm">{subcategories.find(s => s.id === product.subcategoryId)?.name || 'N/A'}</span></td>
+                        <td className="py-3 px-2">
+                          <div className="flex flex-wrap gap-1">
+                            {product.variants?.map(v => <Badge key={v.id} variant="outline" className="text-xs">{v.name}</Badge>)}
+                          </div>
+                        </td>
+                        <td className="py-3 px-2">
+                          ₹{Math.min(...(product.variants?.map(v => v.price) || [0]))} - ₹{Math.max(...(product.variants?.map(v => v.price) || [0]))}
+                        </td>
+                        <td className="py-3 px-2">
+                          <div className="flex items-center gap-1">
+                            <Button variant="ghost" size="icon" onClick={() => openProductModal(product)}><Edit className="w-4 h-4" /></Button>
+                            <Button variant="ghost" size="icon" onClick={() => handleDelete('products', product.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </TabsContent>
+
+          {/* Orders */}
+          <TabsContent value="orders">
+            <Card className="p-6">
+              <h3 className="font-semibold mb-4">All Orders ({orders.length})</h3>
+              {orders.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">No orders yet</p>
+              ) : (
+                <div className="space-y-4">
+                  {orders.map(order => (
+                    <div key={order.id} className="border rounded-lg p-4 hover:shadow-md transition-shadow">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
+                        <div className="cursor-pointer" onClick={() => { setSelectedOrderDetail(order); setShowOrderDetailModal(true); }}>
+                          <p className="font-semibold text-primary hover:underline">{order.orderNumber}</p>
+                          <p className="text-sm text-muted-foreground">{new Date(order.createdAt).toLocaleString('en-IN')}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Select value={order.status} onValueChange={(v) => handleUpdateOrder(order.id, v)}>
+                            <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="pending">Pending</SelectItem>
+                              <SelectItem value="confirmed">Confirmed</SelectItem>
+                              <SelectItem value="shipped">Shipped</SelectItem>
+                              <SelectItem value="delivered">Delivered</SelectItem>
+                              <SelectItem value="cancelled">Cancelled</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <p className="font-bold">₹{order.totalAmount}</p>
+                        </div>
+                      </div>
+                      <div className="text-sm text-muted-foreground">
+                        <span className="font-medium">{order.customerDetails?.name || 'N/A'}</span>
+                        {order.customerDetails?.storeName && <span> · {order.customerDetails.storeName}</span>}
+                        <span> · {order.items?.length || 0} items</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </TabsContent>
+
+          {/* Users */}
+          <TabsContent value="users">
+            <Card className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-semibold">Customers ({users.length})</h3>
+                <Button onClick={() => setShowAddAdminModal(true)}><Plus className="w-4 h-4 mr-2" /> Add Admin</Button>
+              </div>
+              <div className="space-y-3">
+                {users.map(u => (
+                  <div key={u.id} className="flex items-center justify-between p-4 border rounded-lg">
+                    <div>
+                      <p className="font-medium">{u.name || 'No name'}</p>
+                      <p className="text-sm text-muted-foreground">+91 {u.phone}</p>
+                      {u.storeName && <p className="text-sm text-muted-foreground">{u.storeName}</p>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {u.isAdmin && <Badge variant="secondary" className="text-purple-700 bg-purple-100">Admin</Badge>}
+                      {u.id !== user.id && (
+                        <Button variant="outline" size="sm"
+                          onClick={() => handleMakeAdmin(u, !u.isAdmin)}
+                          className={u.isAdmin ? 'text-destructive border-destructive hover:bg-destructive/10' : ''}>
+                          {u.isAdmin ? 'Revoke Admin' : 'Make Admin'}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </div>
+
+      {/* Category Modal */}
+      <Dialog open={showCategoryModal} onOpenChange={setShowCategoryModal}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingCategory ? 'Edit Category' : 'Add Category'}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Name *</Label>
+              <Input placeholder="Category name" value={categoryForm.name}
+                onChange={(e) => setCategoryForm(prev => ({ ...prev, name: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Description</Label>
+              <Input placeholder="Category description" value={categoryForm.description}
+                onChange={(e) => setCategoryForm(prev => ({ ...prev, description: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Image URL</Label>
+              <div className="flex gap-2">
+                <Input placeholder="https://example.com/image.jpg" value={categoryForm.image}
+                  onChange={(e) => setCategoryForm(prev => ({ ...prev, image: e.target.value }))} className="flex-1" />
+                {categoryForm.image && (
+                  <div className="w-10 h-10 rounded border overflow-hidden flex-shrink-0">
+                    <img src={categoryForm.image} alt="preview" className="w-full h-full object-cover" />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowCategoryModal(false)}>Cancel</Button>
+            <Button onClick={saveCategory}>{editingCategory ? 'Update' : 'Create'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Subcategory Modal */}
+      <Dialog open={showSubcategoryModal} onOpenChange={setShowSubcategoryModal}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingSubcategory ? 'Edit Subcategory' : 'Add Subcategory'}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Name *</Label>
+              <Input placeholder="Subcategory name" value={subcategoryForm.name}
+                onChange={(e) => setSubcategoryForm(prev => ({ ...prev, name: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Category *</Label>
+              <Select value={subcategoryForm.categoryId} onValueChange={(v) => setSubcategoryForm(prev => ({ ...prev, categoryId: v }))}>
+                <SelectTrigger><SelectValue placeholder="Select category" /></SelectTrigger>
+                <SelectContent>
+                  {categories.map(cat => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowSubcategoryModal(false)}>Cancel</Button>
+            <Button onClick={saveSubcategory}>{editingSubcategory ? 'Update' : 'Create'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Product Modal */}
+      <Dialog open={showProductModal} onOpenChange={setShowProductModal}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{editingProduct ? 'Edit Product' : 'Add Product'}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Product Name *</Label>
+                <Input placeholder="Product name" value={productForm.name}
+                  onChange={(e) => setProductForm(prev => ({ ...prev, name: e.target.value }))} />
+              </div>
+              <div className="space-y-2">
+                <Label>Subcategory *</Label>
+                <Select value={productForm.subcategoryId} onValueChange={(v) => setProductForm(prev => ({ ...prev, subcategoryId: v }))}>
+                  <SelectTrigger><SelectValue placeholder="Select subcategory" /></SelectTrigger>
+                  <SelectContent>
+                    {subcategories.map(sub => <SelectItem key={sub.id} value={sub.id}>{sub.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Description</Label>
+              <Input placeholder="Product description" value={productForm.description}
+                onChange={(e) => setProductForm(prev => ({ ...prev, description: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Product Image URL</Label>
+              <div className="flex gap-2">
+                <Input placeholder="https://example.com/product.jpg" value={productForm.image}
+                  onChange={(e) => setProductForm(prev => ({ ...prev, image: e.target.value }))} className="flex-1" />
+                {productForm.image && (
+                  <div className="w-10 h-10 rounded border overflow-hidden flex-shrink-0">
+                    <img src={productForm.image} alt="preview" className="w-full h-full object-cover" />
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <Label>Variants *</Label>
+                <Button type="button" variant="outline" size="sm" onClick={addVariant}><Plus className="w-3 h-3 mr-1" /> Add Variant</Button>
+              </div>
+              {productForm.variants.map((variant, idx) => (
+                <div key={idx} className="border rounded-lg p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">Variant {idx + 1}</span>
+                    {productForm.variants.length > 1 && (
+                      <Button type="button" variant="ghost" size="sm" className="text-destructive h-7"
+                        onClick={() => removeVariant(idx)}>
+                        <Trash2 className="w-4 h-4 mr-1" /> Remove
+                      </Button>
+                    )}
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Variant Name *</Label>
+                      <Input placeholder="e.g., LSD, MSD, HDD" value={variant.name}
+                        onChange={(e) => updateVariant(idx, 'name', e.target.value)} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Price (₹) *</Label>
+                      <Input type="number" placeholder="0" value={variant.price}
+                        onChange={(e) => updateVariant(idx, 'price', Number(e.target.value))} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Stock</Label>
+                      <Input type="number" placeholder="100" value={variant.stock || ''}
+                        onChange={(e) => updateVariant(idx, 'stock', Number(e.target.value))} />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Variant Description</Label>
+                    <Input placeholder="Describe this variant" value={variant.description || ''}
+                      onChange={(e) => updateVariant(idx, 'description', e.target.value)} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Variant Image URL</Label>
+                    <div className="flex gap-2">
+                      <Input placeholder="https://example.com/variant-image.jpg" value={variant.image || ''}
+                        onChange={(e) => updateVariant(idx, 'image', e.target.value)} className="flex-1" />
+                      {variant.image && (
+                        <div className="w-10 h-10 rounded border overflow-hidden flex-shrink-0">
+                          <img src={variant.image} alt={variant.name} className="w-full h-full object-cover" />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowProductModal(false)}>Cancel</Button>
+            <Button onClick={saveProduct}>{editingProduct ? 'Update' : 'Create'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Order Detail Modal */}
+      <Dialog open={showOrderDetailModal} onOpenChange={setShowOrderDetailModal}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Order Details</DialogTitle>
+            <DialogDescription>{selectedOrderDetail?.orderNumber}</DialogDescription>
+          </DialogHeader>
+          {selectedOrderDetail && (
+            <div className="space-y-4 py-2">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="p-3 bg-muted rounded-lg">
+                  <p className="text-xs text-muted-foreground mb-1">Status</p>
+                  <Badge className={getStatusColor(selectedOrderDetail.status)}>{selectedOrderDetail.status}</Badge>
+                </div>
+                <div className="p-3 bg-muted rounded-lg">
+                  <p className="text-xs text-muted-foreground mb-1">Total</p>
+                  <p className="font-bold">₹{selectedOrderDetail.totalAmount}</p>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {selectedOrderDetail.items?.map((item, idx) => (
+                  <div key={idx} className="flex gap-3 p-3 border rounded-lg">
+                    <div className="w-12 h-12 bg-muted rounded overflow-hidden flex-shrink-0">
+                      <img src={item.image || 'https://via.placeholder.com/48'} alt={item.productName} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="flex-1">
+                      <p className="font-medium text-sm">{item.productName}</p>
+                      <p className="text-xs text-muted-foreground">Variant: {item.variantName}</p>
+                      <div className="flex justify-between mt-1">
+                        <span className="text-xs">₹{item.price} × {item.quantity}</span>
+                        <span className="text-sm font-semibold">₹{item.price * item.quantity}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="p-4 border rounded-lg">
+                  <h4 className="font-semibold mb-2 flex items-center gap-2"><User className="w-4 h-4" /> Customer</h4>
+                  <p className="text-sm">{selectedOrderDetail.customerDetails?.name || 'N/A'}</p>
+                  <p className="text-sm text-muted-foreground">{selectedOrderDetail.customerDetails?.phone}</p>
+                  <p className="text-sm text-muted-foreground">{selectedOrderDetail.customerDetails?.storeName}</p>
+                </div>
+                <div className="p-4 border rounded-lg">
+                  <h4 className="font-semibold mb-2 flex items-center gap-2"><MapPin className="w-4 h-4" /> Delivery</h4>
+                  <p className="text-sm">{selectedOrderDetail.customerDetails?.address || 'N/A'}</p>
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowOrderDetailModal(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Admin Modal */}
+      <Dialog open={showAddAdminModal} onOpenChange={setShowAddAdminModal}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add New Admin</DialogTitle>
+            <DialogDescription>
+              Grant admin access to a user. If the phone number already exists, their profile will be updated. If not, a new admin account will be created.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Phone Number *</Label>
+              <div className="flex gap-2">
+                <div className="flex items-center px-3 bg-muted rounded-md text-sm font-medium flex-shrink-0">+91</div>
+                <Input type="tel" placeholder="10-digit number" value={addAdminForm.phone}
+                  onChange={(e) => setAddAdminForm(prev => ({ ...prev, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Full Name <span className="text-destructive">*</span></Label>
+              <Input placeholder="Admin's full name" value={addAdminForm.name}
+                onChange={(e) => setAddAdminForm(prev => ({ ...prev, name: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Store Name</Label>
+              <Input placeholder="Business/store name" value={addAdminForm.storeName}
+                onChange={(e) => setAddAdminForm(prev => ({ ...prev, storeName: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Address</Label>
+              <Input placeholder="Business address" value={addAdminForm.address}
+                onChange={(e) => setAddAdminForm(prev => ({ ...prev, address: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowAddAdminModal(false)}>Cancel</Button>
+            <Button onClick={handleAddAdminByPhone} disabled={addAdminLoading}>
+              {addAdminLoading ? 'Adding...' : 'Add Admin'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
