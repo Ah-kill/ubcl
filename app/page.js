@@ -245,11 +245,9 @@ function LoginPage({ onLogin }) {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-50 to-indigo-100 p-4">
       <Card className="w-full max-w-md shadow-xl">
         <CardHeader className="text-center">
-          <div className="mx-auto w-16 h-16 bg-primary rounded-full flex items-center justify-center mb-4">
-            <Package className="w-8 h-8 text-primary-foreground" />
-          </div>
-          <CardTitle className="text-2xl">B2B OrderMate</CardTitle>
-          <CardDescription>Your business ordering partner</CardDescription>
+          <img src="/logo.jpeg" alt="SDLM Logo" className="mx-auto w-32 h-auto rounded-lg mb-4" />
+          <CardTitle className="text-2xl">SDLM</CardTitle>
+          <CardDescription>Sri Dhanalaxmi Marketing</CardDescription>
         </CardHeader>
         <CardContent>
           <Tabs value={isAdmin ? 'admin' : 'customer'} onValueChange={(v) => setIsAdmin(v === 'admin')}>
@@ -455,16 +453,14 @@ function Header({ onNavigate, currentPage }) {
             >
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <div 
-              className="flex items-center gap-2 cursor-pointer" 
+            <div
+              className="flex items-center gap-2 cursor-pointer"
               onClick={() => onNavigate('categories')}
             >
-              <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-                <Package className="w-5 h-5 text-primary-foreground" />
-              </div>
+              <img src="/logo.jpeg" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
               <div className="hidden sm:block">
-                <h1 className="font-bold text-lg">B2B OrderMate</h1>
-                <p className="text-xs text-muted-foreground">Business Ordering</p>
+                <h1 className="font-bold text-lg">SDLM</h1>
+                <p className="text-xs text-muted-foreground">Sri Dhanalaxmi Marketing</p>
               </div>
             </div>
           </div>
@@ -1656,12 +1652,10 @@ function AdminPanel({ onLogout }) {
       <header className="bg-white border-b sticky top-0 z-50">
         <div className="container mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-              <Settings className="w-5 h-5 text-primary-foreground" />
-            </div>
+            <img src="/logo.jpeg" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
             <div>
               <h1 className="font-bold">Admin Panel</h1>
-              <p className="text-xs text-muted-foreground">B2B OrderMate</p>
+              <p className="text-xs text-muted-foreground">SDLM</p>
             </div>
           </div>
           <Button variant="ghost" onClick={onLogout}>

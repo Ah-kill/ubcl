@@ -15,7 +15,7 @@ A B2B ordering platform built with **Next.js 14** and **Firebase (Firestore)**. 
 - **Database:** Firebase Firestore (client SDK v10)
 - **Auth:** Phone OTP (mock in dev — always use `123456`)
 - **Styling:** Tailwind CSS + shadcn/ui components
-- **Hosting:** Firebase Hosting (static export)
+- **Hosting:** Firebase Hosting with SSR (Cloud Functions)
 - **Icons:** lucide-react
 
 ---
@@ -35,10 +35,10 @@ FIREBASE_READY_PROJECT/
 │   ├── seed.js                    ← Seed data: categories, subcategories, products
 │   └── utils.js                   ← cn() helper for Tailwind class merging
 ├── components/ui/                 ← 48 shadcn/ui components
-├── firebase.json                  ← Hosting config (serves from /out)
+├── firebase.json                  ← Hosting config (SSR via web frameworks)
 ├── firestore.rules                ← Security rules (open in dev — lock for prod)
 ├── firestore.indexes.json         ← Firestore composite indexes
-├── next.config.js                 ← Static export mode (output: 'export')
+├── next.config.js                 ← Next.js config (SSR mode)
 └── package.json
 ```
 
@@ -59,7 +59,7 @@ npm install
 npm run dev
 ```
 
-App runs at `http://localhost:3000`. API routes work in dev mode even with static export.
+App runs at `http://localhost:3000`. API routes work in both dev and production.
 
 ### Seed the Database
 Once running, POST to seed endpoint to populate Firestore with sample data:
@@ -68,11 +68,13 @@ curl -X POST http://localhost:3000/api/seed
 ```
 Or open http://localhost:3000 in browser — the frontend has a seed button in admin.
 
-### Build & Deploy to Firebase Hosting
+### Build & Deploy to Firebase Hosting (SSR)
 ```bash
-npm run build       # Creates /out folder (static export)
-firebase deploy     # Deploys /out to Firebase Hosting + Firestore rules
+firebase experiments:enable webframeworks   # One-time setup
+npm run build                               # Standard Next.js build
+firebase deploy                             # Deploys SSR app via Cloud Functions + Firestore rules
 ```
+**Note:** Requires Firebase Blaze plan (pay-as-you-go) for Cloud Functions.
 
 ---
 
@@ -158,14 +160,15 @@ All routes are under `/api/[...path]`. Auth uses a base64-encoded token.
 
 ## Key Architectural Notes
 
-### Static Export + API Routes
-`next.config.js` sets `output: 'export'`. This means:
-- `npm run dev` → API routes work fine (Next.js dev server)
-- `npm run build` → creates `/out` static files, **API routes are excluded**
-- For production, the frontend in `page.js` must call Firestore directly, OR use Firebase Cloud Functions
+### SSR Deployment via Firebase Web Frameworks
+The app deploys as a full SSR Next.js app using Firebase's web frameworks experiment:
+- `firebase.json` uses `"source": "."` to auto-detect the Next.js framework
+- Firebase builds the app and deploys it on Cloud Functions (us-central1)
+- API routes work in both dev and production
+- No static export — the full Next.js server runs in the cloud
 
-### Current Setup (Dev Only)
-The API routes (`route.js`) use `lib/firestore-db.js` which is a Firestore adapter matching the MongoDB API shape (`findOne`, `find`, `insertOne`, etc.). This allows local development with full API functionality.
+### API Routes
+The API routes (`route.js`) use `lib/firestore-db.js` which is a Firestore adapter matching the MongoDB API shape (`findOne`, `find`, `insertOne`, etc.).
 
 ### Authentication
 - Customer: phone number → OTP (hardcoded `123456` in dev)
@@ -207,6 +210,6 @@ allow write: if request.auth.token.admin == true;
 |---|---|
 | `Cannot find module '@/lib/mongodb'` | Route.js now imports from `@/lib/firestore-db` — make sure that file exists |
 | `Cannot find module '@/lib/seed'` | `lib/seed.js` must exist — run seed endpoint to populate data |
-| API routes 404 in production | Expected — static export drops API routes. Use Firestore SDK directly in frontend for prod |
+| `firebase deploy` fails | Ensure Blaze plan is active and `firebase experiments:enable webframeworks` has been run |
 | Firestore permission denied | Check `firestore.rules` — in dev should be `allow read, write: if true` |
 | OTP never works | In dev, always use `123456`. For real OTP enable Firebase Phone Auth in console |
