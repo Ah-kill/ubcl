@@ -37,6 +37,15 @@ export const api = {
   delete: async (endpoint) => {
     const res = await fetch(`/api${endpoint}`, { method: 'DELETE', headers: getAuthHeaders() });
     return res.json();
+  },
+  upload: async (endpoint, formData) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('b2b_token') : null;
+    const res = await fetch(`/api${endpoint}`, {
+      method: 'POST',
+      headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+      body: formData,
+    });
+    return res.json();
   }
 };
 

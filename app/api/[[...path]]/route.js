@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectToDatabase, getCollection } from '@/lib/firestore-db';
 import { v4 as uuidv4 } from 'uuid';
 import { seedCategories, generateSubcategories, generateProducts } from '@/lib/seed';
+import * as XLSX from 'xlsx';
 
 // CORS headers
 const corsHeaders = {
@@ -197,7 +198,22 @@ async function handleUpdateCategory(req, categoryId) {
 
 async function handleDeleteCategory(categoryId) {
   const categories = await getCollection('categories');
-  await categories.updateOne({ id: categoryId }, { $set: { isActive: false } });
+  const subcategories = await getCollection('subcategories');
+  const products = await getCollection('products');
+
+  // Cascade: deactivate all subcategories under this category
+  const subs = await subcategories.find({ categoryId, isActive: true }).toArray();
+  const now = new Date().toISOString();
+  for (const sub of subs) {
+    // Cascade: deactivate all products under each subcategory
+    const prods = await products.find({ subcategoryId: sub.id, isActive: true }).toArray();
+    for (const prod of prods) {
+      await products.updateOne({ id: prod.id }, { $set: { isActive: false, updatedAt: now } });
+    }
+    await subcategories.updateOne({ id: sub.id }, { $set: { isActive: false, updatedAt: now } });
+  }
+
+  await categories.updateOne({ id: categoryId }, { $set: { isActive: false, updatedAt: now } });
   return jsonResponse({ success: true });
 }
 
@@ -211,15 +227,27 @@ async function handleGetSubcategories(categoryId) {
 
 async function handleCreateSubcategory(req) {
   const data = await req.json();
+
+  if (!data.categoryId) {
+    return jsonResponse({ error: 'categoryId is required' }, 400);
+  }
+
+  // Validate parent category exists
+  const categories = await getCollection('categories');
+  const category = await categories.findOne({ id: data.categoryId, isActive: true });
+  if (!category) {
+    return jsonResponse({ error: 'Category not found or inactive' }, 400);
+  }
+
   const subcategories = await getCollection('subcategories');
-  
   const subcategory = {
     id: uuidv4(),
     ...data,
+    categoryName: category.name,
     isActive: true,
     createdAt: new Date().toISOString()
   };
-  
+
   await subcategories.insertOne(subcategory);
   return jsonResponse(subcategory, 201);
 }
@@ -239,7 +267,16 @@ async function handleUpdateSubcategory(req, subcategoryId) {
 
 async function handleDeleteSubcategory(subcategoryId) {
   const subcategories = await getCollection('subcategories');
-  await subcategories.updateOne({ id: subcategoryId }, { $set: { isActive: false } });
+  const products = await getCollection('products');
+
+  // Cascade: deactivate all products under this subcategory
+  const now = new Date().toISOString();
+  const prods = await products.find({ subcategoryId: subcategoryId, isActive: true }).toArray();
+  for (const prod of prods) {
+    await products.updateOne({ id: prod.id }, { $set: { isActive: false, updatedAt: now } });
+  }
+
+  await subcategories.updateOne({ id: subcategoryId }, { $set: { isActive: false, updatedAt: now } });
   return jsonResponse({ success: true });
 }
 
@@ -262,11 +299,23 @@ async function handleGetProduct(productId) {
 
 async function handleCreateProduct(req) {
   const data = await req.json();
+
+  if (!data.subcategoryId) {
+    return jsonResponse({ error: 'subcategoryId is required' }, 400);
+  }
+
+  // Validate parent subcategory exists
+  const subcategories = await getCollection('subcategories');
+  const subcategory = await subcategories.findOne({ id: data.subcategoryId, isActive: true });
+  if (!subcategory) {
+    return jsonResponse({ error: 'Subcategory not found or inactive' }, 400);
+  }
+
   const products = await getCollection('products');
-  
   const product = {
     id: uuidv4(),
     ...data,
+    subcategoryName: subcategory.name,
     variants: (data.variants || []).map(v => ({ ...v, id: v.id || uuidv4() })),
     isActive: true,
     createdAt: new Date().toISOString()
@@ -386,6 +435,280 @@ async function handleUpdateOrderStatus(req, orderId) {
   
   const order = await orders.findOne({ id: orderId });
   return jsonResponse(order);
+}
+
+// ============ EXCEL IMPORT HANDLER ============
+// Schemas:
+//   categories:   name* | icon | image | isActive
+//   subcategories: name* | categoryName* | image | isActive
+//   products:     name* | subcategoryName* | image | isActive | v1_name* | v1_price* | v1_unit | v2_name | v2_price | v2_unit | … (up to v5)
+// isActive: true/false/yes/no/1/0 — defaults to true if blank
+async function handleImport(req) {
+  let formData;
+  try {
+    formData = await req.formData();
+  } catch {
+    return jsonResponse({ error: 'Failed to parse form data' }, 400);
+  }
+
+  const type = formData.get('type');
+  const file = formData.get('file');
+
+  if (!type || !['categories', 'subcategories', 'products'].includes(type)) {
+    return jsonResponse({ error: 'Invalid type. Must be one of: categories, subcategories, products' }, 400);
+  }
+  if (!file || typeof file.arrayBuffer !== 'function') {
+    return jsonResponse({ error: 'No Excel file provided' }, 400);
+  }
+
+  let rows;
+  try {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
+    if (!workbook.SheetNames.length) {
+      return jsonResponse({ error: 'Excel file has no sheets' }, 400);
+    }
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+  } catch (e) {
+    return jsonResponse({ error: `Failed to parse file: ${e.message}` }, 400);
+  }
+
+  if (!rows.length) {
+    return jsonResponse({ error: 'File has no data rows (is it empty or missing a header row?)' }, 400);
+  }
+
+  // Normalize column names: strip trailing " *" so templates with "name *" work as "name"
+  rows = rows.map(row => {
+    const normalized = {};
+    for (const [key, val] of Object.entries(row)) {
+      normalized[key.replace(/\s*\*\s*$/, '').trim()] = val;
+    }
+    return normalized;
+  });
+
+  // ── Two-pass approach: validate ALL rows first, write only if zero errors ──────
+
+  // Helper: parse isActive column — blank defaults to true
+  const parseIsActive = (val) => {
+    const s = String(val ?? '').trim().toLowerCase();
+    if (!s) return true;
+    return !['false', 'no', '0'].includes(s);
+  };
+
+  // ── PASS 1: Validate ─────────────────────────────────────────────────────────
+  const errors = [];
+  const validatedRows = []; // rows enriched with resolved ids, ready to write
+
+  if (type === 'categories') {
+    const col = await getCollection('categories');
+    const allCats = await col.find({}).toArray();
+    const catMap = new Map(allCats.map(c => [c.name.toLowerCase(), c]));
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const rowNum = i + 2;
+      const name = String(row.name || '').trim();
+
+      if (!name) {
+        errors.push({ row: rowNum, column: 'name', message: 'Name is required' });
+        continue;
+      }
+
+      validatedRows.push({
+        rowNum,
+        existing: catMap.get(name.toLowerCase()) || null,
+        data: {
+          name,
+          icon: String(row.icon || '').trim() || null,
+          image: String(row.image || '').trim() || null,
+          isActive: parseIsActive(row.isActive),
+        },
+      });
+    }
+  }
+
+  else if (type === 'subcategories') {
+    const catCol = await getCollection('categories');
+    const subCol = await getCollection('subcategories');
+
+    const allCats = await catCol.find({ isActive: true }).toArray();
+    const catMap = new Map(allCats.map(c => [c.name.toLowerCase(), c]));
+    const allSubs = await subCol.find({}).toArray();
+    const subMap = new Map(allSubs.map(s => [`${s.name.toLowerCase()}|${s.categoryId}`, s]));
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const rowNum = i + 2;
+      const name = String(row.name || '').trim();
+      const categoryName = String(row.categoryName || '').trim();
+
+      if (!name) errors.push({ row: rowNum, column: 'name', message: 'Name is required' });
+      if (!categoryName) errors.push({ row: rowNum, column: 'categoryName', message: 'categoryName is required' });
+      if (!name || !categoryName) continue;
+
+      const category = catMap.get(categoryName.toLowerCase());
+      if (!category) {
+        errors.push({ row: rowNum, column: 'categoryName', message: `Category "${categoryName}" not found. Create it first.` });
+        continue;
+      }
+
+      validatedRows.push({
+        rowNum,
+        existing: subMap.get(`${name.toLowerCase()}|${category.id}`) || null,
+        data: {
+          name,
+          categoryId: category.id,
+          categoryName: category.name,
+          image: String(row.image || '').trim() || null,
+          isActive: parseIsActive(row.isActive),
+        },
+      });
+    }
+  }
+
+  else if (type === 'products') {
+    const subCol = await getCollection('subcategories');
+    const prodCol = await getCollection('products');
+
+    const allSubs = await subCol.find({ isActive: true }).toArray();
+    // Group by lowercase name to detect ambiguous names across categories
+    const subsByName = new Map();
+    for (const s of allSubs) {
+      const key = s.name.toLowerCase();
+      if (!subsByName.has(key)) subsByName.set(key, []);
+      subsByName.get(key).push(s);
+    }
+    const allProds = await prodCol.find({}).toArray();
+    const prodMap = new Map(allProds.map(p => [`${p.name.toLowerCase()}|${p.subcategoryId}`, p]));
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const rowNum = i + 2;
+      const name = String(row.name || '').trim();
+      const subcategoryName = String(row.subcategoryName || '').trim();
+
+      if (!name) errors.push({ row: rowNum, column: 'name', message: 'Product name is required' });
+      if (!subcategoryName) errors.push({ row: rowNum, column: 'subcategoryName', message: 'subcategoryName is required' });
+      if (!name || !subcategoryName) continue;
+
+      const matches = subsByName.get(subcategoryName.toLowerCase()) || [];
+      if (!matches.length) {
+        errors.push({ row: rowNum, column: 'subcategoryName', message: `Subcategory "${subcategoryName}" not found. Create it first.` });
+        continue;
+      }
+      if (matches.length > 1) {
+        const catNames = matches.map(m => m.categoryName || m.categoryId).join(', ');
+        errors.push({ row: rowNum, column: 'subcategoryName', message: `Subcategory "${subcategoryName}" exists in multiple categories (${catNames}). Rename to make unique.` });
+        continue;
+      }
+      const subcategory = matches[0];
+
+      // Validate variants
+      let hasVariantError = false;
+      const variants = [];
+      for (let v = 1; v <= 5; v++) {
+        const vName = String(row[`v${v}_name`] ?? '').trim();
+        if (!vName) break;
+
+        const vPriceRaw = String(row[`v${v}_price`] ?? '').trim();
+        const vPrice = parseFloat(vPriceRaw);
+        if (vPriceRaw === '' || isNaN(vPrice) || vPrice < 0) {
+          errors.push({ row: rowNum, column: `v${v}_price`, message: `Variant ${v} "${vName}": price must be a valid non-negative number` });
+          hasVariantError = true;
+          continue;
+        }
+
+        variants.push({
+          id: uuidv4(),
+          name: vName,
+          price: vPrice,
+          unit: String(row[`v${v}_unit`] ?? '').trim() || 'unit',
+        });
+      }
+
+      if (hasVariantError) continue;
+
+      if (!variants.length) {
+        errors.push({ row: rowNum, column: 'v1_name', message: 'At least one variant required (v1_name + v1_price)' });
+        continue;
+      }
+
+      const existing = prodMap.get(`${name.toLowerCase()}|${subcategory.id}`) || null;
+      validatedRows.push({
+        rowNum,
+        existing,
+        variants,
+        data: {
+          name,
+          subcategoryId: subcategory.id,
+          subcategoryName: subcategory.name,
+          image: String(row.image || '').trim() || null,
+          isActive: parseIsActive(row.isActive),
+        },
+      });
+    }
+  }
+
+  // ── If any validation errors, abort — write nothing ───────────────────────────
+  if (errors.length > 0) {
+    return jsonResponse({
+      success: false,
+      created: 0,
+      updated: 0,
+      failed: rows.length,
+      total: rows.length,
+      errors,
+    }, 422);
+  }
+
+  // ── PASS 2: Write all validated rows ─────────────────────────────────────────
+  let created = 0, updated = 0;
+  const now = new Date().toISOString();
+
+  for (const vr of validatedRows) {
+    if (type === 'categories') {
+      const col = await getCollection('categories');
+      if (vr.existing) {
+        await col.updateOne({ id: vr.existing.id }, { $set: { ...vr.data, updatedAt: now } });
+        updated++;
+      } else {
+        await col.insertOne({ id: uuidv4(), ...vr.data, createdAt: now });
+        created++;
+      }
+    } else if (type === 'subcategories') {
+      const col = await getCollection('subcategories');
+      if (vr.existing) {
+        await col.updateOne({ id: vr.existing.id }, { $set: { ...vr.data, updatedAt: now } });
+        updated++;
+      } else {
+        await col.insertOne({ id: uuidv4(), ...vr.data, createdAt: now });
+        created++;
+      }
+    } else if (type === 'products') {
+      const col = await getCollection('products');
+      if (vr.existing) {
+        const mergedVariants = vr.variants.map(v => {
+          const match = vr.existing.variants?.find(ev => ev.name.toLowerCase() === v.name.toLowerCase());
+          return match ? { ...v, id: match.id } : v;
+        });
+        await col.updateOne({ id: vr.existing.id }, { $set: { ...vr.data, variants: mergedVariants, updatedAt: now } });
+        updated++;
+      } else {
+        await col.insertOne({ id: uuidv4(), ...vr.data, variants: vr.variants, createdAt: now });
+        created++;
+      }
+    }
+  }
+
+  return jsonResponse({
+    success: true,
+    created,
+    updated,
+    failed: 0,
+    total: rows.length,
+    errors: [],
+  });
 }
 
 // ============ SEED DATA HANDLER ============
@@ -567,6 +890,12 @@ export async function POST(request, { params }) {
       const authErr = requireAdmin(request);
       if (authErr) return authErr;
       return handleCreateAdmin(request);
+    }
+
+    if (path[0] === 'import') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
+      return handleImport(request);
     }
 
     if (path[0] === 'seed') {

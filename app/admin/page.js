@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,7 +14,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
 import {
   ShoppingCart, Package, User, MapPin, Plus, Trash2, LogOut,
-  LayoutDashboard, Users, ShoppingBag, Grid, AlertCircle, Edit
+  LayoutDashboard, Users, ShoppingBag, Grid, AlertCircle, Edit,
+  Upload, Download, CheckCircle, XCircle, FileSpreadsheet
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 
@@ -30,6 +31,14 @@ export default function AdminPage() {
   const [orders, setOrders] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Excel import refs and state
+  const catFileRef = useRef(null);
+  const subFileRef = useRef(null);
+  const prodFileRef = useRef(null);
+  const [uploadLoading, setUploadLoading] = useState(false);
+  const [showImportResults, setShowImportResults] = useState(false);
+  const [importResults, setImportResults] = useState(null);
 
   // Add admin form
   const [showAddAdminModal, setShowAddAdminModal] = useState(false);
@@ -221,6 +230,85 @@ export default function AdminPage() {
     } catch { toast.error('Failed to save product'); }
   };
 
+  const handleExcelUpload = async (type, e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // reset so same file can be re-uploaded
+    if (!file) return;
+
+    const allowed = ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.ms-excel', 'text/csv'];
+    if (!allowed.includes(file.type) && !file.name.match(/\.(xlsx|xls|csv)$/i)) {
+      toast.error('Please upload an Excel (.xlsx, .xls) or CSV file');
+      return;
+    }
+
+    setUploadLoading(true);
+    try {
+      const fd = new FormData();
+      fd.append('type', type);
+      fd.append('file', file);
+      const result = await api.upload('/import', fd);
+
+      if (result.error) {
+        toast.error(result.error);
+      } else {
+        setImportResults({ ...result, type });
+        setShowImportResults(true);
+        if (result.created > 0 || result.updated > 0) {
+          if (type === 'products') refreshProducts();
+          else refreshCatalog();
+        }
+      }
+    } catch {
+      toast.error('Upload failed. Please try again.');
+    }
+    setUploadLoading(false);
+  };
+
+  const downloadTemplate = (type) => {
+    // * = required  (no *) = optional
+    // isActive: true/false — defaults to true if blank
+    const templates = {
+      categories: {
+        // Required: name | Optional: icon, image, isActive
+        headers: 'name *,icon,image,isActive',
+        rows: [
+          'Food & Beverages,🍱,https://example.com/food.jpg,true',
+          'Household Products,🧹,https://example.com/household.jpg,true',
+          'Personal Care,🧴,,true',
+        ],
+      },
+      subcategories: {
+        // Required: name, categoryName | Optional: image, isActive
+        headers: 'name *,categoryName *,image,isActive',
+        rows: [
+          'Dairy Products,Food & Beverages,https://example.com/dairy.jpg,true',
+          'Beverages,Food & Beverages,https://example.com/beverages.jpg,true',
+          'Cleaning Supplies,Household Products,,true',
+        ],
+      },
+      products: {
+        // Required: name, subcategoryName, v1_name, v1_price
+        // Optional: image, isActive, v1_unit, v2–v5 (name+price required if variant added, unit optional)
+        headers: 'name *,subcategoryName *,image,isActive,v1_name *,v1_price *,v1_unit,v2_name,v2_price,v2_unit,v3_name,v3_price,v3_unit,v4_name,v4_price,v4_unit,v5_name,v5_price,v5_unit',
+        rows: [
+          'Full Cream Milk,Dairy Products,https://example.com/milk.jpg,true,500ml,45,bottle,1L,85,bottle,5L,380,can,,,,,,',
+          'Salted Butter,Dairy Products,,true,100g,55,pack,250g,120,pack,,,,,,,,,',
+          'Toothpaste,Oral Hygiene,,true,75ml,35,tube,,,,,,,,,,,,',
+        ],
+      },
+    };
+    const t = templates[type];
+    const csv = [t.headers, ...t.rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${type}_template.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const getStatusColor = (status) => {
     const map = { pending: 'bg-yellow-100 text-yellow-800', confirmed: 'bg-purple-100 text-purple-800',
       shipped: 'bg-purple-100 text-purple-800', delivered: 'bg-green-100 text-green-800',
@@ -345,10 +433,39 @@ export default function AdminPage() {
           {/* Categories */}
           <TabsContent value="categories">
             <Card className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-semibold">Categories & Subcategories</h3>
-                <Button onClick={() => openCategoryModal()}><Plus className="w-4 h-4 mr-2" /> Add Category</Button>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <h3 className="font-semibold shrink-0">Categories & Subcategories</h3>
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  {/* Categories Excel */}
+                  <Button variant="outline" size="sm" onClick={() => downloadTemplate('categories')} title="Download Categories Template">
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline ml-1.5">Cat. Template</span>
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => catFileRef.current?.click()} disabled={uploadLoading} title="Upload Categories Excel">
+                    <Upload className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline ml-1.5">Upload Cat.</span>
+                  </Button>
+                  <span className="hidden sm:block w-px h-5 bg-border" />
+                  {/* Subcategories Excel */}
+                  <Button variant="outline" size="sm" onClick={() => downloadTemplate('subcategories')} title="Download Subcategories Template">
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline ml-1.5">Sub. Template</span>
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => subFileRef.current?.click()} disabled={uploadLoading} title="Upload Subcategories Excel">
+                    <Upload className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline ml-1.5">Upload Sub.</span>
+                  </Button>
+                  <span className="hidden sm:block w-px h-5 bg-border" />
+                  <Button size="sm" onClick={() => openCategoryModal()}>
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="ml-1.5">Add Category</span>
+                  </Button>
+                </div>
               </div>
+              <input type="file" ref={catFileRef} accept=".xlsx,.xls,.csv" className="hidden"
+                onChange={(e) => handleExcelUpload('categories', e)} />
+              <input type="file" ref={subFileRef} accept=".xlsx,.xls,.csv" className="hidden"
+                onChange={(e) => handleExcelUpload('subcategories', e)} />
               <div className="space-y-4">
                 {categories.map(cat => (
                   <div key={cat.id} className="border rounded-lg p-4">
@@ -386,10 +503,26 @@ export default function AdminPage() {
           {/* Products */}
           <TabsContent value="products">
             <Card className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-semibold">Products ({products.length})</h3>
-                <Button onClick={() => openProductModal()}><Plus className="w-4 h-4 mr-2" /> Add Product</Button>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <h3 className="font-semibold shrink-0">Products ({products.length})</h3>
+                <div className="flex items-center gap-1.5">
+                  <Button variant="outline" size="sm" onClick={() => downloadTemplate('products')} title="Download Products Template">
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline ml-1.5">Template</span>
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => prodFileRef.current?.click()} disabled={uploadLoading} title="Upload Products Excel">
+                    <Upload className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline ml-1.5">{uploadLoading ? 'Uploading...' : 'Upload Excel'}</span>
+                  </Button>
+                  <span className="hidden sm:block w-px h-5 bg-border" />
+                  <Button size="sm" onClick={() => openProductModal()}>
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="ml-1.5">Add Product</span>
+                  </Button>
+                </div>
               </div>
+              <input type="file" ref={prodFileRef} accept=".xlsx,.xls,.csv" className="hidden"
+                onChange={(e) => handleExcelUpload('products', e)} />
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
@@ -729,6 +862,90 @@ export default function AdminPage() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowOrderDetailModal(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Import Results Modal */}
+      <Dialog open={showImportResults} onOpenChange={setShowImportResults}>
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5" />
+              Import Results — {importResults?.type}
+            </DialogTitle>
+            <DialogDescription>
+              {importResults?.total} row{importResults?.total !== 1 ? 's' : ''} processed
+            </DialogDescription>
+          </DialogHeader>
+
+          {importResults && (
+            <div className="space-y-4 py-2">
+              {/* Summary cards */}
+              <div className="grid grid-cols-3 gap-3">
+                <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg border border-green-200">
+                  <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0" />
+                  <div>
+                    <p className="text-lg font-bold text-green-700">{importResults.created}</p>
+                    <p className="text-xs text-green-600">Created</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 p-3 bg-blue-50 rounded-lg border border-blue-200">
+                  <Edit className="w-5 h-5 text-blue-600 flex-shrink-0" />
+                  <div>
+                    <p className="text-lg font-bold text-blue-700">{importResults.updated}</p>
+                    <p className="text-xs text-blue-600">Updated</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 p-3 bg-red-50 rounded-lg border border-red-200">
+                  <XCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
+                  <div>
+                    <p className="text-lg font-bold text-red-700">{importResults.failed}</p>
+                    <p className="text-xs text-red-600">Failed</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Error table */}
+              {importResults.errors?.length > 0 && (
+                <div>
+                  <p className="text-sm font-semibold text-destructive mb-2">
+                    {importResults.errors.length} error{importResults.errors.length !== 1 ? 's' : ''} found — entire import was skipped. Fix all errors and re-upload.
+                  </p>
+                  <div className="border rounded-lg overflow-hidden max-h-60 overflow-y-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted sticky top-0">
+                        <tr>
+                          <th className="text-left px-3 py-2 font-medium w-16">Row</th>
+                          <th className="text-left px-3 py-2 font-medium w-32">Column</th>
+                          <th className="text-left px-3 py-2 font-medium">Error</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {importResults.errors.map((err, idx) => (
+                          <tr key={idx} className="border-t">
+                            <td className="px-3 py-2 text-muted-foreground font-mono">{err.row}</td>
+                            <td className="px-3 py-2 font-mono text-orange-600">{err.column}</td>
+                            <td className="px-3 py-2 text-destructive">{err.message}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {importResults.errors?.length === 0 && (
+                <div className="flex items-center gap-2 p-3 bg-green-50 rounded-lg text-green-700">
+                  <CheckCircle className="w-4 h-4" />
+                  <span className="text-sm font-medium">All rows imported successfully!</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button onClick={() => setShowImportResults(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
