@@ -56,11 +56,11 @@ export default function AdminPage() {
   const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
 
   // Form states
-  const [categoryForm, setCategoryForm] = useState({ name: '', description: '', image: '' });
-  const [subcategoryForm, setSubcategoryForm] = useState({ name: '', categoryId: '', description: '' });
+  const [categoryForm, setCategoryForm] = useState({ code: '', name: '', description: '', image: '' });
+  const [subcategoryForm, setSubcategoryForm] = useState({ code: '', name: '', categoryId: '', description: '' });
   const [productForm, setProductForm] = useState({
-    name: '', description: '', image: '', subcategoryId: '',
-    variants: [{ name: 'LSD', price: 0, stock: 100 }]
+    code: '', name: '', description: '', image: '', subcategoryId: '',
+    variants: [{ code: '', name: '', price: 0, stock: 100 }]
   });
 
   // Auth guard
@@ -176,15 +176,19 @@ export default function AdminPage() {
 
   const openCategoryModal = (category = null) => {
     setEditingCategory(category);
-    setCategoryForm(category ? { name: category.name, description: category.description || '', image: category.image || '' } : { name: '', description: '', image: '' });
+    setCategoryForm(category ? { code: category.code || '', name: category.name, description: category.description || '', image: category.image || '' } : { code: '', name: '', description: '', image: '' });
     setShowCategoryModal(true);
   };
 
   const saveCategory = async () => {
+    if (!categoryForm.code?.trim()) { toast.error('Code is required'); return; }
     if (!categoryForm.name) { toast.error('Category name is required'); return; }
     try {
-      if (editingCategory) { await api.put(`/categories/${editingCategory.id}`, categoryForm); toast.success('Category updated'); }
-      else { await api.post('/categories', categoryForm); toast.success('Category created'); }
+      const result = editingCategory
+        ? await api.put(`/categories/${editingCategory.id}`, categoryForm)
+        : await api.post('/categories', categoryForm);
+      if (result?.error) { toast.error(result.error); return; }
+      toast.success(editingCategory ? 'Category updated' : 'Category created');
       setShowCategoryModal(false);
       refreshCatalog();
     } catch { toast.error('Failed to save category'); }
@@ -192,15 +196,19 @@ export default function AdminPage() {
 
   const openSubcategoryModal = (subcategory = null, categoryId = '') => {
     setEditingSubcategory(subcategory);
-    setSubcategoryForm(subcategory ? { name: subcategory.name, categoryId: subcategory.categoryId, description: subcategory.description || '' } : { name: '', categoryId, description: '' });
+    setSubcategoryForm(subcategory ? { code: subcategory.code || '', name: subcategory.name, categoryId: subcategory.categoryId, description: subcategory.description || '' } : { code: '', name: '', categoryId, description: '' });
     setShowSubcategoryModal(true);
   };
 
   const saveSubcategory = async () => {
+    if (!subcategoryForm.code?.trim()) { toast.error('Code is required'); return; }
     if (!subcategoryForm.name || !subcategoryForm.categoryId) { toast.error('Name and category are required'); return; }
     try {
-      if (editingSubcategory) { await api.put(`/subcategories/${editingSubcategory.id}`, subcategoryForm); toast.success('Subcategory updated'); }
-      else { await api.post('/subcategories', subcategoryForm); toast.success('Subcategory created'); }
+      const result = editingSubcategory
+        ? await api.put(`/subcategories/${editingSubcategory.id}`, subcategoryForm)
+        : await api.post('/subcategories', subcategoryForm);
+      if (result?.error) { toast.error(result.error); return; }
+      toast.success(editingSubcategory ? 'Subcategory updated' : 'Subcategory created');
       setShowSubcategoryModal(false);
       refreshCatalog();
     } catch { toast.error('Failed to save subcategory'); }
@@ -209,22 +217,29 @@ export default function AdminPage() {
   const openProductModal = (product = null) => {
     setEditingProduct(product);
     setProductForm(product ? {
-      name: product.name, description: product.description || '', image: product.image || '',
+      code: product.code || '', name: product.name, description: product.description || '', image: product.image || '',
       subcategoryId: product.subcategoryId,
-      variants: product.variants || [{ name: 'LSD', description: '', image: '', price: 0, stock: 100 }]
-    } : { name: '', description: '', image: '', subcategoryId: '', variants: [{ name: 'LSD', description: '', image: '', price: 0, stock: 100 }] });
+      variants: (product.variants || []).map(v => ({ ...v, code: v.code || '' }))
+    } : { code: '', name: '', description: '', image: '', subcategoryId: '', variants: [{ code: '', name: '', description: '', image: '', price: 0, stock: 100 }] });
     setShowProductModal(true);
   };
 
-  const addVariant = () => setProductForm(prev => ({ ...prev, variants: [...prev.variants, { name: '', description: '', image: '', price: 0, stock: 100 }] }));
+  const addVariant = () => setProductForm(prev => ({ ...prev, variants: [...prev.variants, { code: '', name: '', description: '', image: '', price: 0, stock: 100 }] }));
   const removeVariant = (index) => setProductForm(prev => ({ ...prev, variants: prev.variants.filter((_, i) => i !== index) }));
   const updateVariant = (index, field, value) => setProductForm(prev => ({ ...prev, variants: prev.variants.map((v, i) => i === index ? { ...v, [field]: value } : v) }));
 
   const saveProduct = async () => {
+    if (!productForm.code?.trim()) { toast.error('Product code is required'); return; }
     if (!productForm.name || !productForm.subcategoryId) { toast.error('Name and subcategory are required'); return; }
+    for (let i = 0; i < productForm.variants.length; i++) {
+      if (!productForm.variants[i].code?.trim()) { toast.error(`Variant ${i + 1} code is required`); return; }
+    }
     try {
-      if (editingProduct) { await api.put(`/products/${editingProduct.id}`, productForm); toast.success('Product updated'); }
-      else { await api.post('/products', productForm); toast.success('Product created'); }
+      const result = editingProduct
+        ? await api.put(`/products/${editingProduct.id}`, productForm)
+        : await api.post('/products', productForm);
+      if (result?.error) { toast.error(result.error); return; }
+      toast.success(editingProduct ? 'Product updated' : 'Product created');
       setShowProductModal(false);
       refreshProducts();
     } catch { toast.error('Failed to save product'); }
@@ -265,48 +280,27 @@ export default function AdminPage() {
     setUploadLoading(false);
   };
 
-  const downloadTemplate = (type) => {
-    // * = required  (no *) = optional
-    // isActive: true/false — defaults to true if blank
-    const templates = {
-      categories: {
-        // Required: name | Optional: icon, image, isActive
-        headers: 'name *,icon,image,isActive',
-        rows: [
-          'Food & Beverages,🍱,https://example.com/food.jpg,true',
-          'Household Products,🧹,https://example.com/household.jpg,true',
-          'Personal Care,🧴,,true',
-        ],
-      },
-      subcategories: {
-        // Required: name, categoryName | Optional: image, isActive
-        headers: 'name *,categoryName *,image,isActive',
-        rows: [
-          'Dairy Products,Food & Beverages,https://example.com/dairy.jpg,true',
-          'Beverages,Food & Beverages,https://example.com/beverages.jpg,true',
-          'Cleaning Supplies,Household Products,,true',
-        ],
-      },
-      products: {
-        // Required: name, subcategoryName, v1_name, v1_price
-        // Optional: image, isActive, v1_unit, v2–v5 (name+price required if variant added, unit optional)
-        headers: 'name *,subcategoryName *,image,isActive,v1_name *,v1_price *,v1_unit,v2_name,v2_price,v2_unit,v3_name,v3_price,v3_unit,v4_name,v4_price,v4_unit,v5_name,v5_price,v5_unit',
-        rows: [
-          'Full Cream Milk,Dairy Products,https://example.com/milk.jpg,true,500ml,45,bottle,1L,85,bottle,5L,380,can,,,,,,',
-          'Salted Butter,Dairy Products,,true,100g,55,pack,250g,120,pack,,,,,,,,,',
-          'Toothpaste,Oral Hygiene,,true,75ml,35,tube,,,,,,,,,,,,',
-        ],
-      },
-    };
-    const t = templates[type];
-    const csv = [t.headers, ...t.rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${type}_template.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const downloadExport = async (type) => {
+    try {
+      const token = localStorage.getItem('b2b_token');
+      const res = await fetch(`/api/export?type=${type}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'Export failed');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${type}_export.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Failed to download export');
+    }
   };
 
   const getStatusColor = (status) => {
@@ -440,7 +434,7 @@ export default function AdminPage() {
                 <h3 className="font-semibold shrink-0">Categories & Subcategories</h3>
                 <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
                   {/* Categories Excel */}
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadTemplate('categories')} title="Download Categories Template">
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadExport('categories')} title="Download Categories Excel">
                     <Download className="w-4 h-4" />
                   </Button>
                   <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => catFileRef.current?.click()} disabled={uploadLoading} title="Upload Categories Excel">
@@ -448,7 +442,7 @@ export default function AdminPage() {
                   </Button>
                   <span className="w-px h-5 bg-border shrink-0" />
                   {/* Subcategories Excel */}
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadTemplate('subcategories')} title="Download Subcategories Template">
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadExport('subcategories')} title="Download Subcategories Excel">
                     <Download className="w-4 h-4" />
                   </Button>
                   <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => subFileRef.current?.click()} disabled={uploadLoading} title="Upload Subcategories Excel">
@@ -472,7 +466,10 @@ export default function AdminPage() {
                       <div className="flex items-center gap-3">
                         <img src={cat.image || 'https://via.placeholder.com/48'} alt={cat.name} className="w-12 h-12 rounded-lg object-cover" />
                         <div>
-                          <h4 className="font-medium">{cat.name}</h4>
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-medium">{cat.name}</h4>
+                            {cat.code && <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-mono text-muted-foreground">{cat.code}</Badge>}
+                          </div>
                           <p className="text-sm text-muted-foreground">{cat.description}</p>
                         </div>
                       </div>
@@ -485,6 +482,7 @@ export default function AdminPage() {
                       {subcategories.filter(s => s.categoryId === cat.id).map(sub => (
                         <Badge key={sub.id} variant="secondary" className="flex items-center gap-1">
                           {sub.name}
+                          {sub.code && <span className="text-[9px] font-mono text-muted-foreground">({sub.code})</span>}
                           <button className="ml-1 hover:text-primary" onClick={() => openSubcategoryModal(sub)}><Edit className="w-3 h-3" /></button>
                           <button className="hover:text-destructive" onClick={() => handleDelete('subcategories', sub.id)}>×</button>
                         </Badge>
@@ -505,7 +503,7 @@ export default function AdminPage() {
               <div className="flex items-center justify-between gap-2 mb-4">
                 <h3 className="font-semibold shrink-0">Products ({products.length})</h3>
                 <div className="flex items-center gap-1 sm:gap-1.5">
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadTemplate('products')} title="Download Products Template">
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadExport('products')} title="Download Products Excel">
                     <Download className="w-4 h-4" />
                   </Button>
                   <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => prodFileRef.current?.click()} disabled={uploadLoading} title="Upload Products Excel">
@@ -538,7 +536,10 @@ export default function AdminPage() {
                           <div className="flex items-center gap-3">
                             <img src={product.image || 'https://via.placeholder.com/40'} alt={product.name} className="w-10 h-10 rounded object-cover" />
                             <div>
-                              <span className="font-medium">{product.name}</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-medium">{product.name}</span>
+                                {product.code && <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1 rounded">{product.code}</span>}
+                              </div>
                               <p className="text-xs text-muted-foreground line-clamp-1">{product.description}</p>
                             </div>
                           </div>
@@ -647,10 +648,17 @@ export default function AdminPage() {
             <DialogTitle>{editingCategory ? 'Edit Category' : 'Add Category'}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label>Name *</Label>
-              <Input placeholder="Category name" value={categoryForm.name}
-                onChange={(e) => setCategoryForm(prev => ({ ...prev, name: e.target.value }))} />
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Code <span className="text-destructive">*</span></Label>
+                <Input placeholder="e.g. CAT-001" value={categoryForm.code}
+                  onChange={(e) => setCategoryForm(prev => ({ ...prev, code: e.target.value.toUpperCase() }))} />
+              </div>
+              <div className="space-y-2">
+                <Label>Name <span className="text-destructive">*</span></Label>
+                <Input placeholder="Category name" value={categoryForm.name}
+                  onChange={(e) => setCategoryForm(prev => ({ ...prev, name: e.target.value }))} />
+              </div>
             </div>
             <div className="space-y-2">
               <Label>Description</Label>
@@ -684,13 +692,20 @@ export default function AdminPage() {
             <DialogTitle>{editingSubcategory ? 'Edit Subcategory' : 'Add Subcategory'}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label>Name *</Label>
-              <Input placeholder="Subcategory name" value={subcategoryForm.name}
-                onChange={(e) => setSubcategoryForm(prev => ({ ...prev, name: e.target.value }))} />
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Code <span className="text-destructive">*</span></Label>
+                <Input placeholder="e.g. SUB-001" value={subcategoryForm.code}
+                  onChange={(e) => setSubcategoryForm(prev => ({ ...prev, code: e.target.value.toUpperCase() }))} />
+              </div>
+              <div className="space-y-2">
+                <Label>Name <span className="text-destructive">*</span></Label>
+                <Input placeholder="Subcategory name" value={subcategoryForm.name}
+                  onChange={(e) => setSubcategoryForm(prev => ({ ...prev, name: e.target.value }))} />
+              </div>
             </div>
             <div className="space-y-2">
-              <Label>Category *</Label>
+              <Label>Category <span className="text-destructive">*</span></Label>
               <Select value={subcategoryForm.categoryId} onValueChange={(v) => setSubcategoryForm(prev => ({ ...prev, categoryId: v }))}>
                 <SelectTrigger><SelectValue placeholder="Select category" /></SelectTrigger>
                 <SelectContent>
@@ -713,14 +728,19 @@ export default function AdminPage() {
             <DialogTitle>{editingProduct ? 'Edit Product' : 'Add Product'}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid sm:grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label>Product Name *</Label>
+                <Label>Code <span className="text-destructive">*</span></Label>
+                <Input placeholder="e.g. PRD-001" value={productForm.code}
+                  onChange={(e) => setProductForm(prev => ({ ...prev, code: e.target.value.toUpperCase() }))} />
+              </div>
+              <div className="space-y-2">
+                <Label>Product Name <span className="text-destructive">*</span></Label>
                 <Input placeholder="Product name" value={productForm.name}
                   onChange={(e) => setProductForm(prev => ({ ...prev, name: e.target.value }))} />
               </div>
               <div className="space-y-2">
-                <Label>Subcategory *</Label>
+                <Label>Subcategory <span className="text-destructive">*</span></Label>
                 <Select value={productForm.subcategoryId} onValueChange={(v) => setProductForm(prev => ({ ...prev, subcategoryId: v }))}>
                   <SelectTrigger><SelectValue placeholder="Select subcategory" /></SelectTrigger>
                   <SelectContent>
@@ -762,14 +782,19 @@ export default function AdminPage() {
                       </Button>
                     )}
                   </div>
-                  <div className="grid sm:grid-cols-3 gap-3">
+                  <div className="grid sm:grid-cols-4 gap-3">
                     <div className="space-y-1">
-                      <Label className="text-xs">Variant Name *</Label>
+                      <Label className="text-xs">Code <span className="text-destructive">*</span></Label>
+                      <Input placeholder="e.g. VAR-001" value={variant.code || ''}
+                        onChange={(e) => updateVariant(idx, 'code', e.target.value.toUpperCase())} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Variant Name <span className="text-destructive">*</span></Label>
                       <Input placeholder="e.g., LSD, MSD, HDD" value={variant.name}
                         onChange={(e) => updateVariant(idx, 'name', e.target.value)} />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Price (₹) *</Label>
+                      <Label className="text-xs">Price (₹) <span className="text-destructive">*</span></Label>
                       <Input type="number" placeholder="0" value={variant.price}
                         onChange={(e) => updateVariant(idx, 'price', Number(e.target.value))} />
                     </div>

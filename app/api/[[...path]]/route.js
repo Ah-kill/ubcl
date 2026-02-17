@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase, getCollection } from '@/lib/firestore-db';
 import { v4 as uuidv4 } from 'uuid';
-import { seedCategories, generateSubcategories, generateProducts } from '@/lib/seed';
+import { seedCategories, generateSubcategories, generateProducts, resetSeedCounters } from '@/lib/seed';
 import * as XLSX from 'xlsx';
 
 // CORS headers
@@ -170,15 +170,23 @@ async function handleGetCategories() {
 
 async function handleCreateCategory(req) {
   const data = await req.json();
+  if (!data.code || !data.code.trim()) {
+    return jsonResponse({ error: 'Code is required' }, 400);
+  }
   const categories = await getCollection('categories');
-  
+  const existing = await categories.findOne({ code: data.code.trim().toUpperCase() });
+  if (existing) {
+    return jsonResponse({ error: `Code "${data.code}" is already in use` }, 409);
+  }
+
   const category = {
     id: uuidv4(),
     ...data,
+    code: data.code.trim().toUpperCase(),
     isActive: true,
     createdAt: new Date().toISOString()
   };
-  
+
   await categories.insertOne(category);
   return jsonResponse(category, 201);
 }
@@ -186,12 +194,23 @@ async function handleCreateCategory(req) {
 async function handleUpdateCategory(req, categoryId) {
   const data = await req.json();
   const categories = await getCollection('categories');
-  
+
+  if (data.code !== undefined) {
+    if (!data.code || !data.code.trim()) {
+      return jsonResponse({ error: 'Code is required' }, 400);
+    }
+    data.code = data.code.trim().toUpperCase();
+    const dup = await categories.findOne({ code: data.code });
+    if (dup && dup.id !== categoryId) {
+      return jsonResponse({ error: `Code "${data.code}" is already in use` }, 409);
+    }
+  }
+
   await categories.updateOne(
     { id: categoryId },
     { $set: { ...data, updatedAt: new Date().toISOString() } }
   );
-  
+
   const category = await categories.findOne({ id: categoryId });
   return jsonResponse(category);
 }
@@ -228,6 +247,9 @@ async function handleGetSubcategories(categoryId) {
 async function handleCreateSubcategory(req) {
   const data = await req.json();
 
+  if (!data.code || !data.code.trim()) {
+    return jsonResponse({ error: 'Code is required' }, 400);
+  }
   if (!data.categoryId) {
     return jsonResponse({ error: 'categoryId is required' }, 400);
   }
@@ -240,9 +262,15 @@ async function handleCreateSubcategory(req) {
   }
 
   const subcategories = await getCollection('subcategories');
+  const existing = await subcategories.findOne({ code: data.code.trim().toUpperCase() });
+  if (existing) {
+    return jsonResponse({ error: `Code "${data.code}" is already in use` }, 409);
+  }
+
   const subcategory = {
     id: uuidv4(),
     ...data,
+    code: data.code.trim().toUpperCase(),
     categoryName: category.name,
     isActive: true,
     createdAt: new Date().toISOString()
@@ -255,12 +283,23 @@ async function handleCreateSubcategory(req) {
 async function handleUpdateSubcategory(req, subcategoryId) {
   const data = await req.json();
   const subcategories = await getCollection('subcategories');
-  
+
+  if (data.code !== undefined) {
+    if (!data.code || !data.code.trim()) {
+      return jsonResponse({ error: 'Code is required' }, 400);
+    }
+    data.code = data.code.trim().toUpperCase();
+    const dup = await subcategories.findOne({ code: data.code });
+    if (dup && dup.id !== subcategoryId) {
+      return jsonResponse({ error: `Code "${data.code}" is already in use` }, 409);
+    }
+  }
+
   await subcategories.updateOne(
     { id: subcategoryId },
     { $set: { ...data, updatedAt: new Date().toISOString() } }
   );
-  
+
   const subcategory = await subcategories.findOne({ id: subcategoryId });
   return jsonResponse(subcategory);
 }
@@ -300,8 +339,19 @@ async function handleGetProduct(productId) {
 async function handleCreateProduct(req) {
   const data = await req.json();
 
+  if (!data.code || !data.code.trim()) {
+    return jsonResponse({ error: 'Code is required' }, 400);
+  }
   if (!data.subcategoryId) {
     return jsonResponse({ error: 'subcategoryId is required' }, 400);
+  }
+
+  // Validate variant codes are provided
+  const variants = data.variants || [];
+  for (let i = 0; i < variants.length; i++) {
+    if (!variants[i].code || !variants[i].code.trim()) {
+      return jsonResponse({ error: `Variant ${i + 1} code is required` }, 400);
+    }
   }
 
   // Validate parent subcategory exists
@@ -312,15 +362,21 @@ async function handleCreateProduct(req) {
   }
 
   const products = await getCollection('products');
+  const existing = await products.findOne({ code: data.code.trim().toUpperCase() });
+  if (existing) {
+    return jsonResponse({ error: `Code "${data.code}" is already in use` }, 409);
+  }
+
   const product = {
     id: uuidv4(),
     ...data,
+    code: data.code.trim().toUpperCase(),
     subcategoryName: subcategory.name,
-    variants: (data.variants || []).map(v => ({ ...v, id: v.id || uuidv4() })),
+    variants: variants.map(v => ({ ...v, code: v.code.trim().toUpperCase(), id: v.id || uuidv4() })),
     isActive: true,
     createdAt: new Date().toISOString()
   };
-  
+
   await products.insertOne(product);
   return jsonResponse(product, 201);
 }
@@ -328,12 +384,33 @@ async function handleCreateProduct(req) {
 async function handleUpdateProduct(req, productId) {
   const data = await req.json();
   const products = await getCollection('products');
-  
+
+  if (data.code !== undefined) {
+    if (!data.code || !data.code.trim()) {
+      return jsonResponse({ error: 'Code is required' }, 400);
+    }
+    data.code = data.code.trim().toUpperCase();
+    const dup = await products.findOne({ code: data.code });
+    if (dup && dup.id !== productId) {
+      return jsonResponse({ error: `Code "${data.code}" is already in use` }, 409);
+    }
+  }
+
+  // Validate variant codes if variants are being updated
+  if (data.variants) {
+    for (let i = 0; i < data.variants.length; i++) {
+      if (!data.variants[i].code || !data.variants[i].code.trim()) {
+        return jsonResponse({ error: `Variant ${i + 1} code is required` }, 400);
+      }
+      data.variants[i].code = data.variants[i].code.trim().toUpperCase();
+    }
+  }
+
   await products.updateOne(
     { id: productId },
     { $set: { ...data, updatedAt: new Date().toISOString() } }
   );
-  
+
   const product = await products.findOne({ id: productId });
   return jsonResponse(product);
 }
@@ -437,12 +514,76 @@ async function handleUpdateOrderStatus(req, orderId) {
   return jsonResponse(order);
 }
 
+// ============ EXCEL EXPORT HANDLER ============
+async function handleExport(type) {
+  if (!['categories', 'subcategories', 'products'].includes(type)) {
+    return jsonResponse({ error: 'Invalid type. Must be one of: categories, subcategories, products' }, 400);
+  }
+
+  const col = await getCollection(type);
+  const allDocs = await col.find({}).toArray();
+
+  let sheetData;
+
+  if (type === 'categories') {
+    sheetData = allDocs.map(c => ({
+      code: c.code || '',
+      name: c.name,
+      icon: c.icon || '',
+      image: c.image || '',
+      isActive: c.isActive !== false,
+    }));
+  } else if (type === 'subcategories') {
+    sheetData = allDocs.map(s => ({
+      code: s.code || '',
+      name: s.name,
+      categoryName: s.categoryName || '',
+      image: s.image || '',
+      isActive: s.isActive !== false,
+    }));
+  } else if (type === 'products') {
+    sheetData = allDocs.map(p => {
+      const row = {
+        code: p.code || '',
+        name: p.name,
+        subcategoryName: p.subcategoryName || '',
+        image: p.image || '',
+        isActive: p.isActive !== false,
+      };
+      const variants = p.variants || [];
+      for (let i = 0; i < 5; i++) {
+        const v = variants[i];
+        row[`v${i + 1}_code`] = v?.code || '';
+        row[`v${i + 1}_name`] = v?.name || '';
+        row[`v${i + 1}_price`] = v?.price ?? '';
+        row[`v${i + 1}_unit`] = v?.unit || '';
+      }
+      return row;
+    });
+  }
+
+  const worksheet = XLSX.utils.json_to_sheet(sheetData);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, type);
+  const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+
+  return new NextResponse(buffer, {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${type}_export.xlsx"`,
+    },
+  });
+}
+
 // ============ EXCEL IMPORT HANDLER ============
 // Schemas:
-//   categories:   name* | icon | image | isActive
-//   subcategories: name* | categoryName* | image | isActive
-//   products:     name* | subcategoryName* | image | isActive | v1_name* | v1_price* | v1_unit | v2_name | v2_price | v2_unit | … (up to v5)
+//   categories:   code* | name* | icon | image | isActive
+//   subcategories: code* | name* | categoryName* | image | isActive
+//   products:     code* | name* | subcategoryName* | image | isActive | v1_code* | v1_name* | v1_price* | v1_unit | … (up to v5)
 // isActive: true/false/yes/no/1/0 — defaults to true if blank
+// code: required for ALL rows. If code exists → update, if code is new → create.
 async function handleImport(req) {
   let formData;
   try {
@@ -503,21 +644,32 @@ async function handleImport(req) {
   if (type === 'categories') {
     const col = await getCollection('categories');
     const allCats = await col.find({}).toArray();
-    const catMap = new Map(allCats.map(c => [c.name.toLowerCase(), c]));
+    const catByCode = new Map(allCats.filter(c => c.code).map(c => [c.code.toUpperCase(), c]));
+    // Track codes seen in this upload to detect duplicates within the file
+    const seenCodes = new Set();
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const rowNum = i + 2;
+      const code = String(row.code || '').trim().toUpperCase();
       const name = String(row.name || '').trim();
 
-      if (!name) {
-        errors.push({ row: rowNum, column: 'name', message: 'Name is required' });
+      if (!code) { errors.push({ row: rowNum, column: 'code', message: 'Code is required' }); }
+      if (!name) { errors.push({ row: rowNum, column: 'name', message: 'Name is required' }); }
+      if (!code || !name) continue;
+
+      if (seenCodes.has(code)) {
+        errors.push({ row: rowNum, column: 'code', message: `Duplicate code "${code}" in file` });
         continue;
       }
+      seenCodes.add(code);
+
+      const existing = catByCode.get(code) || null;
 
       validatedRows.push({
         rowNum,
-        existing: catMap.get(name.toLowerCase()) || null,
+        existing,
+        code,
         data: {
           name,
           icon: String(row.icon || '').trim() || null,
@@ -533,29 +685,41 @@ async function handleImport(req) {
     const subCol = await getCollection('subcategories');
 
     const allCats = await catCol.find({ isActive: true }).toArray();
-    const catMap = new Map(allCats.map(c => [c.name.toLowerCase(), c]));
+    const catByName = new Map(allCats.map(c => [c.name.toLowerCase(), c]));
     const allSubs = await subCol.find({}).toArray();
-    const subMap = new Map(allSubs.map(s => [`${s.name.toLowerCase()}|${s.categoryId}`, s]));
+    const subByCode = new Map(allSubs.filter(s => s.code).map(s => [s.code.toUpperCase(), s]));
+    const seenCodes = new Set();
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const rowNum = i + 2;
+      const code = String(row.code || '').trim().toUpperCase();
       const name = String(row.name || '').trim();
       const categoryName = String(row.categoryName || '').trim();
 
+      if (!code) errors.push({ row: rowNum, column: 'code', message: 'Code is required' });
       if (!name) errors.push({ row: rowNum, column: 'name', message: 'Name is required' });
       if (!categoryName) errors.push({ row: rowNum, column: 'categoryName', message: 'categoryName is required' });
-      if (!name || !categoryName) continue;
+      if (!code || !name || !categoryName) continue;
 
-      const category = catMap.get(categoryName.toLowerCase());
+      if (seenCodes.has(code)) {
+        errors.push({ row: rowNum, column: 'code', message: `Duplicate code "${code}" in file` });
+        continue;
+      }
+      seenCodes.add(code);
+
+      const category = catByName.get(categoryName.toLowerCase());
       if (!category) {
         errors.push({ row: rowNum, column: 'categoryName', message: `Category "${categoryName}" not found. Create it first.` });
         continue;
       }
 
+      const existing = subByCode.get(code) || null;
+
       validatedRows.push({
         rowNum,
-        existing: subMap.get(`${name.toLowerCase()}|${category.id}`) || null,
+        existing,
+        code,
         data: {
           name,
           categoryId: category.id,
@@ -572,7 +736,6 @@ async function handleImport(req) {
     const prodCol = await getCollection('products');
 
     const allSubs = await subCol.find({ isActive: true }).toArray();
-    // Group by lowercase name to detect ambiguous names across categories
     const subsByName = new Map();
     for (const s of allSubs) {
       const key = s.name.toLowerCase();
@@ -580,17 +743,26 @@ async function handleImport(req) {
       subsByName.get(key).push(s);
     }
     const allProds = await prodCol.find({}).toArray();
-    const prodMap = new Map(allProds.map(p => [`${p.name.toLowerCase()}|${p.subcategoryId}`, p]));
+    const prodByCode = new Map(allProds.filter(p => p.code).map(p => [p.code.toUpperCase(), p]));
+    const seenCodes = new Set();
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const rowNum = i + 2;
+      const code = String(row.code || '').trim().toUpperCase();
       const name = String(row.name || '').trim();
       const subcategoryName = String(row.subcategoryName || '').trim();
 
+      if (!code) errors.push({ row: rowNum, column: 'code', message: 'Code is required' });
       if (!name) errors.push({ row: rowNum, column: 'name', message: 'Product name is required' });
       if (!subcategoryName) errors.push({ row: rowNum, column: 'subcategoryName', message: 'subcategoryName is required' });
-      if (!name || !subcategoryName) continue;
+      if (!code || !name || !subcategoryName) continue;
+
+      if (seenCodes.has(code)) {
+        errors.push({ row: rowNum, column: 'code', message: `Duplicate code "${code}" in file` });
+        continue;
+      }
+      seenCodes.add(code);
 
       const matches = subsByName.get(subcategoryName.toLowerCase()) || [];
       if (!matches.length) {
@@ -604,12 +776,21 @@ async function handleImport(req) {
       }
       const subcategory = matches[0];
 
+      const existing = prodByCode.get(code) || null;
+
       // Validate variants
       let hasVariantError = false;
       const variants = [];
       for (let v = 1; v <= 5; v++) {
         const vName = String(row[`v${v}_name`] ?? '').trim();
         if (!vName) break;
+
+        const vCode = String(row[`v${v}_code`] ?? '').trim().toUpperCase();
+        if (!vCode) {
+          errors.push({ row: rowNum, column: `v${v}_code`, message: `Variant ${v} "${vName}": code is required` });
+          hasVariantError = true;
+          continue;
+        }
 
         const vPriceRaw = String(row[`v${v}_price`] ?? '').trim();
         const vPrice = parseFloat(vPriceRaw);
@@ -621,6 +802,7 @@ async function handleImport(req) {
 
         variants.push({
           id: uuidv4(),
+          code: vCode,
           name: vName,
           price: vPrice,
           unit: String(row[`v${v}_unit`] ?? '').trim() || 'unit',
@@ -630,14 +812,14 @@ async function handleImport(req) {
       if (hasVariantError) continue;
 
       if (!variants.length) {
-        errors.push({ row: rowNum, column: 'v1_name', message: 'At least one variant required (v1_name + v1_price)' });
+        errors.push({ row: rowNum, column: 'v1_name', message: 'At least one variant required (v1_code + v1_name + v1_price)' });
         continue;
       }
 
-      const existing = prodMap.get(`${name.toLowerCase()}|${subcategory.id}`) || null;
       validatedRows.push({
         rowNum,
         existing,
+        code,
         variants,
         data: {
           name,
@@ -673,7 +855,7 @@ async function handleImport(req) {
         await col.updateOne({ id: vr.existing.id }, { $set: { ...vr.data, updatedAt: now } });
         updated++;
       } else {
-        await col.insertOne({ id: uuidv4(), ...vr.data, createdAt: now });
+        await col.insertOne({ id: uuidv4(), code: vr.code, ...vr.data, createdAt: now });
         created++;
       }
     } else if (type === 'subcategories') {
@@ -682,20 +864,20 @@ async function handleImport(req) {
         await col.updateOne({ id: vr.existing.id }, { $set: { ...vr.data, updatedAt: now } });
         updated++;
       } else {
-        await col.insertOne({ id: uuidv4(), ...vr.data, createdAt: now });
+        await col.insertOne({ id: uuidv4(), code: vr.code, ...vr.data, createdAt: now });
         created++;
       }
     } else if (type === 'products') {
       const col = await getCollection('products');
       if (vr.existing) {
         const mergedVariants = vr.variants.map(v => {
-          const match = vr.existing.variants?.find(ev => ev.name.toLowerCase() === v.name.toLowerCase());
+          const match = vr.existing.variants?.find(ev => ev.code && ev.code.toUpperCase() === v.code.toUpperCase());
           return match ? { ...v, id: match.id } : v;
         });
         await col.updateOne({ id: vr.existing.id }, { $set: { ...vr.data, variants: mergedVariants, updatedAt: now } });
         updated++;
       } else {
-        await col.insertOne({ id: uuidv4(), ...vr.data, variants: vr.variants, createdAt: now });
+        await col.insertOne({ id: uuidv4(), code: vr.code, ...vr.data, variants: vr.variants, createdAt: now });
         created++;
       }
     }
@@ -729,6 +911,9 @@ async function handleSeedData(force = false) {
     await subcategories.deleteMany({});
     await products.deleteMany({});
   }
+
+  // Reset seed counters so codes start from 001
+  resetSeedCounters();
 
   // Insert categories
   await categories.insertMany(seedCategories);
@@ -840,7 +1025,14 @@ export async function GET(request, { params }) {
       const result = await users.find().toArray();
       return jsonResponse(result);
     }
-    
+
+    if (path[0] === 'export') {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
+      const type = searchParams.get('type');
+      return handleExport(type);
+    }
+
     return jsonResponse({ error: 'Not found' }, 404);
   } catch (error) {
     console.error('API Error:', error);
