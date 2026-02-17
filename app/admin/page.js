@@ -360,6 +360,9 @@ export default function AdminPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button variant="outline" size="icon" className="h-8 w-8 sm:hidden" onClick={() => router.push('/categories')} title="View Shop">
+              <ShoppingCart className="w-4 h-4" />
+            </Button>
             <Button variant="outline" size="sm" onClick={() => router.push('/categories')} className="hidden sm:flex">
               <ShoppingCart className="w-4 h-4 mr-2" /> View Shop
             </Button>
@@ -432,33 +435,29 @@ export default function AdminPage() {
 
           {/* Categories */}
           <TabsContent value="categories">
-            <Card className="p-6">
-              <div className="flex items-center justify-between gap-2 mb-4">
+            <Card className="p-4 sm:p-6 overflow-hidden">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                 <h3 className="font-semibold shrink-0">Categories & Subcategories</h3>
-                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
                   {/* Categories Excel */}
-                  <Button variant="outline" size="sm" onClick={() => downloadTemplate('categories')} title="Download Categories Template">
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline ml-1.5">Cat. Template</span>
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadTemplate('categories')} title="Download Categories Template">
+                    <Download className="w-4 h-4" />
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => catFileRef.current?.click()} disabled={uploadLoading} title="Upload Categories Excel">
-                    <Upload className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline ml-1.5">Upload Cat.</span>
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => catFileRef.current?.click()} disabled={uploadLoading} title="Upload Categories Excel">
+                    <Upload className="w-4 h-4" />
                   </Button>
-                  <span className="hidden sm:block w-px h-5 bg-border" />
+                  <span className="w-px h-5 bg-border shrink-0" />
                   {/* Subcategories Excel */}
-                  <Button variant="outline" size="sm" onClick={() => downloadTemplate('subcategories')} title="Download Subcategories Template">
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline ml-1.5">Sub. Template</span>
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadTemplate('subcategories')} title="Download Subcategories Template">
+                    <Download className="w-4 h-4" />
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => subFileRef.current?.click()} disabled={uploadLoading} title="Upload Subcategories Excel">
-                    <Upload className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline ml-1.5">Upload Sub.</span>
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => subFileRef.current?.click()} disabled={uploadLoading} title="Upload Subcategories Excel">
+                    <Upload className="w-4 h-4" />
                   </Button>
-                  <span className="hidden sm:block w-px h-5 bg-border" />
-                  <Button size="sm" onClick={() => openCategoryModal()}>
+                  <span className="w-px h-5 bg-border shrink-0" />
+                  <Button size="sm" className="shrink-0" onClick={() => openCategoryModal()}>
                     <Plus className="w-4 h-4 shrink-0" />
-                    <span className="ml-1.5">Add Category</span>
+                    <span className="ml-1.5">Add</span>
                   </Button>
                 </div>
               </div>
@@ -502,22 +501,20 @@ export default function AdminPage() {
 
           {/* Products */}
           <TabsContent value="products">
-            <Card className="p-6">
+            <Card className="p-4 sm:p-6 overflow-hidden">
               <div className="flex items-center justify-between gap-2 mb-4">
                 <h3 className="font-semibold shrink-0">Products ({products.length})</h3>
-                <div className="flex items-center gap-1.5">
-                  <Button variant="outline" size="sm" onClick={() => downloadTemplate('products')} title="Download Products Template">
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline ml-1.5">Template</span>
+                <div className="flex items-center gap-1 sm:gap-1.5">
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadTemplate('products')} title="Download Products Template">
+                    <Download className="w-4 h-4" />
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => prodFileRef.current?.click()} disabled={uploadLoading} title="Upload Products Excel">
-                    <Upload className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline ml-1.5">{uploadLoading ? 'Uploading...' : 'Upload Excel'}</span>
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => prodFileRef.current?.click()} disabled={uploadLoading} title="Upload Products Excel">
+                    <Upload className="w-4 h-4" />
                   </Button>
-                  <span className="hidden sm:block w-px h-5 bg-border" />
-                  <Button size="sm" onClick={() => openProductModal()}>
+                  <span className="w-px h-5 bg-border shrink-0" />
+                  <Button size="sm" className="shrink-0" onClick={() => openProductModal()}>
                     <Plus className="w-4 h-4 shrink-0" />
-                    <span className="ml-1.5">Add Product</span>
+                    <span className="ml-1.5">Add</span>
                   </Button>
                 </div>
               </div>
