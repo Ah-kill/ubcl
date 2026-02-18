@@ -347,7 +347,7 @@ export default function AdminPage() {
       <header className="bg-white border-b sticky top-0 z-50">
         <div className="container mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img src="/logo.jpeg" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
+            <img src="/logo.png" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
             <div>
               <h1 className="font-bold">Admin Panel</h1>
               <p className="text-xs text-muted-foreground">SDLM · {user?.name || user?.phone}</p>

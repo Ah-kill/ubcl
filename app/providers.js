@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect, createContext, useContext } from 'react';
+import { useState, useEffect, useRef, useCallback, createContext, useContext } from 'react';
+import { signOut } from 'firebase/auth';
+import { auth } from '@/lib/firebase';
 import { toast } from 'sonner';
 
 const AppContext = createContext();
@@ -13,39 +15,62 @@ export function getAuthHeaders() {
   };
 }
 
+function getTokenExpiry() {
+  if (typeof window === 'undefined') return null;
+  const token = localStorage.getItem('b2b_token');
+  if (!token) return null;
+  try {
+    const decoded = JSON.parse(atob(token));
+    return decoded.exp || null;
+  } catch {
+    return null;
+  }
+}
+
+function isTokenExpired() {
+  if (typeof window === 'undefined') return false;
+  const token = localStorage.getItem('b2b_token');
+  if (!token) return false;
+  const exp = getTokenExpiry();
+  // Tokens without exp field are legacy — treat as expired
+  if (!exp) return true;
+  return Date.now() > exp;
+}
+
+function forceLogout() {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem('b2b_user');
+  localStorage.removeItem('b2b_token');
+  localStorage.removeItem('b2b_cart');
+  if (window.location.pathname !== '/login') {
+    window.location.href = '/login';
+  }
+}
+
+// Central fetch interceptor — checks expiry before request, handles 401 after response
+async function apiFetch(url, options = {}) {
+  if (isTokenExpired()) { forceLogout(); return {}; }
+  const res = await fetch(url, options);
+  if (res.status === 401) { forceLogout(); return {}; }
+  return res.json();
+}
+
 export const api = {
-  get: async (endpoint) => {
-    const res = await fetch(`/api${endpoint}`, { headers: getAuthHeaders() });
-    return res.json();
-  },
-  post: async (endpoint, data) => {
-    const res = await fetch(`/api${endpoint}`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data)
-    });
-    return res.json();
-  },
-  put: async (endpoint, data) => {
-    const res = await fetch(`/api${endpoint}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data)
-    });
-    return res.json();
-  },
-  delete: async (endpoint) => {
-    const res = await fetch(`/api${endpoint}`, { method: 'DELETE', headers: getAuthHeaders() });
-    return res.json();
-  },
-  upload: async (endpoint, formData) => {
+  get: (endpoint) =>
+    apiFetch(`/api${endpoint}`, { headers: getAuthHeaders() }),
+  post: (endpoint, data) =>
+    apiFetch(`/api${endpoint}`, { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify(data) }),
+  put: (endpoint, data) =>
+    apiFetch(`/api${endpoint}`, { method: 'PUT', headers: getAuthHeaders(), body: JSON.stringify(data) }),
+  delete: (endpoint) =>
+    apiFetch(`/api${endpoint}`, { method: 'DELETE', headers: getAuthHeaders() }),
+  upload: (endpoint, formData) => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('b2b_token') : null;
-    const res = await fetch(`/api${endpoint}`, {
+    return apiFetch(`/api${endpoint}`, {
       method: 'POST',
       headers: token ? { 'Authorization': `Bearer ${token}` } : {},
       body: formData,
     });
-    return res.json();
   }
 };
 
@@ -53,8 +78,36 @@ export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [cart, setCart] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const logoutTimerRef = useRef(null);
+
+  // Schedule auto-logout when token expires
+  const scheduleAutoLogout = useCallback(() => {
+    if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
+    const exp = getTokenExpiry();
+    if (!exp) return;
+    const msLeft = exp - Date.now();
+    if (msLeft <= 0) {
+      forceLogout();
+      return;
+    }
+    // setTimeout max is ~24.8 days (2^31-1 ms), cap to avoid overflow
+    const delay = Math.min(msLeft, 2147483647);
+    logoutTimerRef.current = setTimeout(() => {
+      toast.info('Session expired. Please login again.');
+      forceLogout();
+    }, delay);
+  }, []);
 
   useEffect(() => {
+    // Check token expiry on load
+    if (isTokenExpired()) {
+      localStorage.removeItem('b2b_user');
+      localStorage.removeItem('b2b_token');
+      localStorage.removeItem('b2b_cart');
+      setIsLoading(false);
+      return;
+    }
+
     const savedUser = localStorage.getItem('b2b_user');
     const savedCart = localStorage.getItem('b2b_cart');
     if (savedUser) {
@@ -64,7 +117,11 @@ export function AppProvider({ children }) {
       try { setCart(JSON.parse(savedCart)); } catch {}
     }
     setIsLoading(false);
-  }, []);
+
+    // Start auto-logout timer for existing session
+    scheduleAutoLogout();
+    return () => { if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current); };
+  }, [scheduleAutoLogout]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -76,14 +133,17 @@ export function AppProvider({ children }) {
     setUser(userData);
     localStorage.setItem('b2b_user', JSON.stringify(userData));
     localStorage.setItem('b2b_token', token);
+    scheduleAutoLogout();
   };
 
   const logout = () => {
+    if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
     setUser(null);
     setCart([]);
     localStorage.removeItem('b2b_user');
     localStorage.removeItem('b2b_token');
     localStorage.removeItem('b2b_cart');
+    signOut(auth).catch(() => {});
   };
 
   const addToCart = (product, variant, quantity) => {

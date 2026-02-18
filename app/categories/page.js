@@ -97,7 +97,7 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin }) {
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <div className="flex items-center gap-2 cursor-pointer" onClick={() => onNavigate('categories')}>
-              <img src="/logo.jpeg" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
+              <img src="/logo.png" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
               <div className="hidden sm:block">
                 <h1 className="font-bold text-lg">SDLM</h1>
                 <p className="text-xs text-muted-foreground">Sri Dhanalaxmi Marketing</p>
@@ -469,33 +469,37 @@ function CartPage({ onCheckout, onBack }) {
         <div className="lg:col-span-2 space-y-4">
           {cart.map((item) => (
             <Card key={`${item.productId}-${item.variantId}`} className="p-4">
-              <div className="flex gap-4">
-                <div className="w-20 h-20 bg-muted rounded-lg overflow-hidden flex-shrink-0">
+              <div className="flex gap-3">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 bg-muted rounded-lg overflow-hidden flex-shrink-0">
                   <img src={item.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'}
                     alt={item.productName} className="w-full h-full object-cover" />
                 </div>
-                <div className="flex-1">
-                  <h3 className="font-semibold">{item.productName}</h3>
-                  <p className="text-sm text-muted-foreground">Variant: {item.variantName}</p>
-                  <p className="font-medium text-primary">₹{item.price} each</p>
-                </div>
-                <div className="flex flex-col items-end gap-2">
-                  <Button variant="ghost" size="icon" className="h-8 w-8"
-                    onClick={() => removeFromCart(item.productId, item.variantId)}>
-                    <Trash2 className="w-4 h-4 text-destructive" />
-                  </Button>
-                  <div className="flex items-center gap-2">
-                    <Button variant="outline" size="icon" className="h-8 w-8"
-                      onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity - 1)}>
-                      <Minus className="w-3 h-3" />
-                    </Button>
-                    <span className="w-8 text-center font-medium">{item.quantity}</span>
-                    <Button variant="outline" size="icon" className="h-8 w-8"
-                      onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
-                      <Plus className="w-3 h-3" />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-sm sm:text-base truncate">{item.productName}</h3>
+                      <p className="text-xs sm:text-sm text-muted-foreground">{item.variantName}</p>
+                      <p className="font-medium text-primary text-sm">₹{item.price}</p>
+                    </div>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0"
+                      onClick={() => removeFromCart(item.productId, item.variantId)}>
+                      <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>
                   </div>
-                  <p className="font-bold">₹{item.price * item.quantity}</p>
+                  <div className="flex items-center justify-between mt-2">
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" size="icon" className="h-8 w-8"
+                        onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity - 1)}>
+                        <Minus className="w-3 h-3" />
+                      </Button>
+                      <span className="w-8 text-center font-medium">{item.quantity}</span>
+                      <Button variant="outline" size="icon" className="h-8 w-8"
+                        onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
+                        <Plus className="w-3 h-3" />
+                      </Button>
+                    </div>
+                    <p className="font-bold">₹{item.price * item.quantity}</p>
+                  </div>
                 </div>
               </div>
             </Card>
@@ -771,7 +775,7 @@ function OrdersPage({ onBack }) {
           </DialogHeader>
           {selectedOrder && (
             <div className="space-y-6">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 {[
                   { label: 'Order Status', content: <Badge className={getStatusColor(selectedOrder.status)}>{selectedOrder.status}</Badge> },
                   { label: 'Payment Status', content: <Badge className={getPaymentStatusColor(selectedOrder.paymentStatus || 'pending')}>{selectedOrder.paymentStatus || 'Pending'}</Badge> },

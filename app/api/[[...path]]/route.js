@@ -3,6 +3,15 @@ import { connectToDatabase, getCollection } from '@/lib/firestore-db';
 import { v4 as uuidv4 } from 'uuid';
 import { seedCategories, generateSubcategories, generateProducts, resetSeedCounters } from '@/lib/seed';
 import * as XLSX from 'xlsx';
+// Lazy-loaded to prevent module crash from breaking all API routes
+let _verifyIdToken;
+async function verifyIdToken(idToken) {
+  if (!_verifyIdToken) {
+    const mod = await import('@/lib/firebase-admin');
+    _verifyIdToken = mod.verifyIdToken;
+  }
+  return _verifyIdToken(idToken);
+}
 
 // CORS headers
 const corsHeaders = {
@@ -20,7 +29,9 @@ function extractToken(request) {
   const auth = request.headers.get('Authorization');
   if (!auth || !auth.startsWith('Bearer ')) return null;
   try {
-    return JSON.parse(Buffer.from(auth.slice(7), 'base64').toString('utf8'));
+    const token = JSON.parse(Buffer.from(auth.slice(7), 'base64').toString('utf8'));
+    if (!token.exp || Date.now() > token.exp) return null; // missing exp or expired
+    return token;
   } catch {
     return null;
   }
@@ -29,7 +40,10 @@ function extractToken(request) {
 // Returns error response if not admin, null if OK
 function requireAdmin(request) {
   const token = extractToken(request);
-  if (!token || token.isAdmin !== true) {
+  if (!token) {
+    return jsonResponse({ error: 'Authentication required' }, 401);
+  }
+  if (token.isAdmin !== true) {
     return jsonResponse({ error: 'Admin access required' }, 403);
   }
   return null;
@@ -72,7 +86,8 @@ async function handleVerifyOTP(req) {
   }
 
   const isAdmin = user.isAdmin === true;
-  const token = Buffer.from(JSON.stringify({ userId: user.id, phone, isAdmin })).toString('base64');
+  const exp = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
+  const token = Buffer.from(JSON.stringify({ userId: user.id, phone, isAdmin, exp })).toString('base64');
 
   return jsonResponse({
     success: true,
@@ -80,6 +95,51 @@ async function handleVerifyOTP(req) {
     token,
     isNewUser: !user.name
   });
+}
+
+async function handleFirebaseVerify(req) {
+  const { idToken } = await req.json();
+  if (!idToken) {
+    return jsonResponse({ error: 'Firebase ID token required' }, 400);
+  }
+
+  try {
+    const decoded = await verifyIdToken(idToken);
+    const phoneNumber = decoded.phone_number;
+    if (!phoneNumber) {
+      return jsonResponse({ error: 'Phone number not found in token' }, 400);
+    }
+
+    // Strip country code: +917416174547 → 7416174547
+    const phone = phoneNumber.replace(/^\+91/, '');
+
+    const users = await getCollection('users');
+    let user = await users.findOne({ phone });
+
+    if (!user) {
+      user = {
+        id: uuidv4(),
+        phone,
+        isAdmin: false,
+        createdAt: new Date().toISOString()
+      };
+      await users.insertOne(user);
+    }
+
+    const isAdmin = user.isAdmin === true;
+    const exp = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
+    const token = Buffer.from(JSON.stringify({ userId: user.id, phone, isAdmin, exp })).toString('base64');
+
+    return jsonResponse({
+      success: true,
+      user: { id: user.id, phone: user.phone, isAdmin, name: user.name, storeName: user.storeName, address: user.address },
+      token,
+      isNewUser: !user.name
+    });
+  } catch (error) {
+    console.error('Firebase verify error:', error);
+    return jsonResponse({ error: 'Invalid or expired Firebase token', detail: error.message || String(error) }, 401);
+  }
 }
 
 async function handleUpdateProfile(req) {
@@ -1049,6 +1109,7 @@ export async function POST(request, { params }) {
     if (path[0] === 'auth') {
       if (path[1] === 'send-otp') return handleSendOTP(request);
       if (path[1] === 'verify-otp') return handleVerifyOTP(request);
+      if (path[1] === 'firebase-verify') return handleFirebaseVerify(request);
       if (path[1] === 'update-profile') return handleUpdateProfile(request);
     }
     

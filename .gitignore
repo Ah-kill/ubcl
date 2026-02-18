@@ -34,6 +34,7 @@ Thumbs.db
 
 # Firebase
 .firebase/
+service-account.json
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
