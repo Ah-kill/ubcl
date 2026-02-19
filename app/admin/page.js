@@ -11,11 +11,13 @@ import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import {
   ShoppingCart, Package, User, MapPin, Plus, Trash2, LogOut,
   LayoutDashboard, Users, ShoppingBag, Grid, AlertCircle, Edit,
-  Upload, Download, CheckCircle, XCircle, FileSpreadsheet
+  Upload, Download, CheckCircle, XCircle, FileSpreadsheet, Settings
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 
@@ -31,6 +33,10 @@ export default function AdminPage() {
   const [orders, setOrders] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Banner config state
+  const [bannerConfig, setBannerConfig] = useState({ enabled: false, imageUrl: '', heading: '', subMessage: '' });
+  const [bannerSaving, setBannerSaving] = useState(false);
 
   // Excel import refs and state
   const catFileRef = useRef(null);
@@ -77,13 +83,14 @@ export default function AdminPage() {
 
   const loadAdminData = async () => {
     try {
-      const [statsData, catsData, subcatsData, prodsData, ordersData, usersData] = await Promise.all([
+      const [statsData, catsData, subcatsData, prodsData, ordersData, usersData, bannerData] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/categories'),
         api.get('/subcategories'),
         api.get('/products'),
         api.get('/orders?admin=true'),
-        api.get('/users')
+        api.get('/users'),
+        api.get('/configurations/promotionBanner'),
       ]);
       setStats(statsData);
       setCategories(Array.isArray(catsData) ? catsData : []);
@@ -91,6 +98,7 @@ export default function AdminPage() {
       setProducts(Array.isArray(prodsData) ? prodsData : []);
       setOrders(Array.isArray(ordersData) ? ordersData : []);
       setUsers(Array.isArray(usersData) ? usersData : []);
+      if (!bannerData.error) setBannerConfig(prev => ({ ...prev, ...bannerData }));
     } catch {
       toast.error('Failed to load admin data');
     }
@@ -303,6 +311,23 @@ export default function AdminPage() {
     }
   };
 
+  const isValidImageUrl = (url) => !url || (url.startsWith('https://') && url.length > 10);
+
+  const saveBannerConfig = async () => {
+    if (!isValidImageUrl(bannerConfig.imageUrl)) {
+      toast.error('Image URL must be a valid HTTPS URL');
+      return;
+    }
+    setBannerSaving(true);
+    try {
+      const result = await api.put('/configurations/promotionBanner', bannerConfig);
+      if (result.error) { toast.error(result.error); return; }
+      setBannerConfig(prev => ({ ...prev, ...result }));
+      toast.success('Banner updated');
+    } catch { toast.error('Failed to save banner'); }
+    setBannerSaving(false);
+  };
+
   const getStatusColor = (status) => {
     const map = { pending: 'bg-yellow-100 text-yellow-800', confirmed: 'bg-purple-100 text-purple-800',
       shipped: 'bg-purple-100 text-purple-800', delivered: 'bg-green-100 text-green-800',
@@ -384,6 +409,9 @@ export default function AdminPage() {
             </TabsTrigger>
             <TabsTrigger value="users" className="flex items-center gap-1.5">
               <Users className="w-4 h-4" /><span className="hidden sm:inline">Customers</span>
+            </TabsTrigger>
+            <TabsTrigger value="settings" className="flex items-center gap-1.5">
+              <Settings className="w-4 h-4" /><span className="hidden sm:inline">Settings</span>
             </TabsTrigger>
           </TabsList>
 
@@ -635,6 +663,79 @@ export default function AdminPage() {
                     </div>
                   </div>
                 ))}
+              </div>
+            </Card>
+          </TabsContent>
+
+          {/* Settings */}
+          <TabsContent value="settings">
+            <Card className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h3 className="font-semibold text-lg">Promotion Banner</h3>
+                <Badge variant={bannerConfig.enabled ? 'default' : 'secondary'}
+                  className={bannerConfig.enabled ? 'bg-green-100 text-green-800' : ''}>
+                  {bannerConfig.enabled ? 'Live' : 'Off'}
+                </Badge>
+              </div>
+              <div className="space-y-5">
+                <div className="flex items-center gap-3">
+                  <Switch
+                    id="banner-enabled"
+                    checked={bannerConfig.enabled}
+                    onCheckedChange={(val) => setBannerConfig(prev => ({ ...prev, enabled: val }))}
+                  />
+                  <Label htmlFor="banner-enabled">Show banner to all users</Label>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Image URL</Label>
+                  <Input
+                    placeholder="https://example.com/banner.jpg"
+                    value={bannerConfig.imageUrl}
+                    onChange={(e) => setBannerConfig(prev => ({ ...prev, imageUrl: e.target.value }))}
+                    className={bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl) ? 'border-destructive' : ''}
+                  />
+                  <p className="text-xs text-muted-foreground">Recommended: 1200×400px, landscape image. Must be an HTTPS URL.</p>
+                  {bannerConfig.imageUrl && isValidImageUrl(bannerConfig.imageUrl) && (
+                    <div className="w-full h-32 rounded-md overflow-hidden border">
+                      <img src={bannerConfig.imageUrl} alt="Banner preview" className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                  {bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl) && (
+                    <p className="text-xs text-destructive">URL must start with https://</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label>Heading</Label>
+                    <span className="text-xs text-muted-foreground">{bannerConfig.heading.length}/100</span>
+                  </div>
+                  <Input
+                    placeholder="e.g. Special Offer — 20% off this week!"
+                    maxLength={100}
+                    value={bannerConfig.heading}
+                    onChange={(e) => setBannerConfig(prev => ({ ...prev, heading: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label>Sub-message</Label>
+                    <span className="text-xs text-muted-foreground">{bannerConfig.subMessage.length}/200</span>
+                  </div>
+                  <Textarea
+                    placeholder="e.g. Use code SAVE20 at checkout. Valid until Sunday."
+                    maxLength={200}
+                    rows={3}
+                    value={bannerConfig.subMessage}
+                    onChange={(e) => setBannerConfig(prev => ({ ...prev, subMessage: e.target.value }))}
+                  />
+                </div>
+
+                <Button onClick={saveBannerConfig} disabled={bannerSaving || (bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl))}>
+                  {bannerSaving ? 'Saving...' : 'Save Banner'}
+                </Button>
               </div>
             </Card>
           </TabsContent>

@@ -43,6 +43,23 @@ export default function LoginPage() {
     setTimer(OTP_TIMEOUT);
   }, []);
 
+  // Fully destroy the reCAPTCHA verifier and replace the container element.
+  // Clearing innerHTML is NOT enough — grecaptcha tracks elements by reference
+  // and will throw "already rendered" on the same node even after innerHTML reset.
+  // Replacing with a fresh element gives grecaptcha a node it has never seen.
+  const resetRecaptcha = useCallback(() => {
+    if (recaptchaVerifierRef.current) {
+      try { recaptchaVerifierRef.current.clear(); } catch {}
+      recaptchaVerifierRef.current = null;
+    }
+    const old = document.getElementById('recaptcha-container');
+    if (old && old.parentNode) {
+      const fresh = document.createElement('div');
+      fresh.id = 'recaptcha-container';
+      old.parentNode.replaceChild(fresh, old);
+    }
+  }, []);
+
   const sendOTP = async () => {
     if (phone.length < 10) {
       toast.error('Please enter a valid phone number');
@@ -50,13 +67,7 @@ export default function LoginPage() {
     }
     setLoading(true);
     try {
-      // Always destroy old verifier and create fresh one
-      if (recaptchaVerifierRef.current) {
-        try { recaptchaVerifierRef.current.clear(); } catch {}
-        recaptchaVerifierRef.current = null;
-      }
-      const container = document.getElementById('recaptcha-container');
-      if (container) container.innerHTML = '';
+      resetRecaptcha();
 
       const verifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
         size: 'invisible',
@@ -79,13 +90,7 @@ export default function LoginPage() {
       } else {
         toast.error('Failed to send OTP. Please try again.');
       }
-      // Destroy verifier so next attempt starts clean
-      if (recaptchaVerifierRef.current) {
-        try { recaptchaVerifierRef.current.clear(); } catch {}
-        recaptchaVerifierRef.current = null;
-      }
-      const container = document.getElementById('recaptcha-container');
-      if (container) container.innerHTML = '';
+      resetRecaptcha();
     }
     setLoading(false);
   };
@@ -122,13 +127,7 @@ export default function LoginPage() {
       } else {
         toast.error('Verification failed. Please try again.');
       }
-      // Destroy recaptcha so resend creates a fresh one
-      if (recaptchaVerifierRef.current) {
-        try { recaptchaVerifierRef.current.clear(); } catch {}
-        recaptchaVerifierRef.current = null;
-      }
-      const container = document.getElementById('recaptcha-container');
-      if (container) container.innerHTML = '';
+      resetRecaptcha();
     }
     setLoading(false);
   };
@@ -228,7 +227,7 @@ export default function LoginPage() {
               <Button
                 variant="ghost"
                 className="w-full"
-                onClick={() => { setStep('phone'); setOtp(''); setTimer(0); }}
+                onClick={() => { resetRecaptcha(); setStep('phone'); setOtp(''); setTimer(0); }}
               >
                 Change Number
               </Button>

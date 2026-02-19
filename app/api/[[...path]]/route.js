@@ -996,6 +996,38 @@ async function handleSeedData(force = false) {
   return jsonResponse({ success: true, message: 'Database seeded successfully' });
 }
 
+// ============ CONFIGURATION HANDLERS ============
+async function handleGetConfiguration(name) {
+  const configurations = await getCollection('configurations');
+  const doc = await configurations.findOne({ name });
+  return jsonResponse(doc || {});
+}
+
+async function handleUpdateConfiguration(name, req) {
+  const data = await req.json();
+
+  // Validate fields
+  if (data.imageUrl !== undefined && data.imageUrl !== '' && !data.imageUrl.startsWith('https://')) {
+    return jsonResponse({ error: 'Image URL must be an HTTPS URL' }, 400);
+  }
+  if (data.heading !== undefined && data.heading.length > 100) {
+    return jsonResponse({ error: 'Heading must be 100 characters or less' }, 400);
+  }
+  if (data.subMessage !== undefined && data.subMessage.length > 200) {
+    return jsonResponse({ error: 'Sub-message must be 200 characters or less' }, 400);
+  }
+
+  const configurations = await getCollection('configurations');
+  await configurations.updateOne(
+    { name },
+    { $set: { ...data, name, id: name, updatedAt: new Date().toISOString() } },
+    { upsert: true }
+  );
+
+  const updated = await configurations.findOne({ name });
+  return jsonResponse(updated);
+}
+
 // ============ ADMIN STATS ============
 async function handleGetStats() {
   const categories = await getCollection('categories');
@@ -1091,6 +1123,10 @@ export async function GET(request, { params }) {
       if (authErr) return authErr;
       const type = searchParams.get('type');
       return handleExport(type);
+    }
+
+    if (path[0] === 'configurations' && path[1]) {
+      return handleGetConfiguration(path[1]);
     }
 
     return jsonResponse({ error: 'Not found' }, 404);
@@ -1200,6 +1236,12 @@ export async function PUT(request, { params }) {
       const authErr = requireAdmin(request);
       if (authErr) return authErr;
       return handleMakeAdmin(request, path[1]);
+    }
+
+    if (path[0] === 'configurations' && path[1]) {
+      const authErr = requireAdmin(request);
+      if (authErr) return authErr;
+      return handleUpdateConfiguration(path[1], request);
     }
 
     return jsonResponse({ error: 'Not found' }, 404);

@@ -174,6 +174,8 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin }) {
 function CategoryPage({ onSelectCategory }) {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [banner, setBanner] = useState(null);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -183,6 +185,9 @@ function CategoryPage({ onSelectCategory }) {
       toast.error('Failed to load categories');
     }).finally(() => {
       if (!cancelled) setLoading(false);
+    });
+    api.get('/configurations/promotionBanner').then(cfg => {
+      if (!cancelled && !cfg.error && cfg.enabled) setBanner(cfg);
     });
     return () => { cancelled = true; };
   }, []);
@@ -201,6 +206,34 @@ function CategoryPage({ onSelectCategory }) {
         <h2 className="text-2xl font-bold">Shop by Category</h2>
         <p className="text-muted-foreground">Browse our wide range of products</p>
       </div>
+
+      {banner && !bannerDismissed && (
+        <div className="relative w-full rounded-xl overflow-hidden shadow-md mb-6 bg-white border">
+          <button
+            onClick={() => setBannerDismissed(true)}
+            className="absolute top-2 right-2 z-10 bg-black/40 hover:bg-black/60 text-white rounded-full p-1"
+            aria-label="Dismiss banner"
+          >
+            <X size={16} />
+          </button>
+          <div className="flex flex-col sm:flex-row">
+            {banner.imageUrl ? (
+              <div className="sm:w-2/5 h-40 sm:h-auto flex-shrink-0">
+                <img src={banner.imageUrl} alt="Promotion" className="w-full h-full object-cover" />
+              </div>
+            ) : null}
+            <div className={`flex-1 p-4 sm:p-6 flex flex-col justify-center ${!banner.imageUrl ? 'bg-gradient-to-r from-primary/10 to-primary/5 text-center items-center' : ''}`}>
+              {banner.heading && (
+                <h3 className="text-lg sm:text-xl font-bold text-gray-900 mb-1">{banner.heading}</h3>
+              )}
+              {banner.subMessage && (
+                <p className="text-sm sm:text-base text-gray-600">{banner.subMessage}</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {categories.length === 0 ? (
         <Card className="p-8 text-center">
           <p className="text-muted-foreground">No categories available</p>
