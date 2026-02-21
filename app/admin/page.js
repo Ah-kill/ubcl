@@ -74,7 +74,7 @@ export default function AdminPage() {
 
   // Form states
   const [categoryForm, setCategoryForm] = useState({ code: '', name: '', description: '', image: '' });
-  const [subcategoryForm, setSubcategoryForm] = useState({ code: '', name: '', categoryId: '', description: '' });
+  const [subcategoryForm, setSubcategoryForm] = useState({ code: '', name: '', categoryId: '', description: '', image: '' });
   const [productForm, setProductForm] = useState({
     code: '', name: '', description: '', image: '', subcategoryId: '',
     variants: [{ code: '', name: '', price: 0, stock: 100 }]
@@ -271,7 +271,7 @@ export default function AdminPage() {
 
   const openSubcategoryModal = (subcategory = null, categoryId = '') => {
     setEditingSubcategory(subcategory);
-    setSubcategoryForm(subcategory ? { code: subcategory.code || '', name: subcategory.name, categoryId: subcategory.categoryId, description: subcategory.description || '' } : { code: '', name: '', categoryId, description: '' });
+    setSubcategoryForm(subcategory ? { code: subcategory.code || '', name: subcategory.name, categoryId: subcategory.categoryId, description: subcategory.description || '', image: subcategory.image || '' } : { code: '', name: '', categoryId, description: '', image: '' });
     setShowSubcategoryModal(true);
   };
 
@@ -495,7 +495,7 @@ export default function AdminPage() {
       <header className="bg-white border-b sticky top-0 z-50">
         <div className="container mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img src="/logo.png" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
+            <img src="/logo.png" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-contain" />
             <div>
               <h1 className="font-bold">Admin Panel</h1>
               <p className="text-xs text-muted-foreground">SDLM · {user?.name || user?.phone}</p>
@@ -1397,6 +1397,18 @@ export default function AdminPage() {
                   {categories.filter(c => c.isActive !== false).map(cat => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Image URL</Label>
+              <div className="flex gap-2">
+                <Input placeholder="https://example.com/image.jpg" value={subcategoryForm.image}
+                  onChange={(e) => setSubcategoryForm(prev => ({ ...prev, image: e.target.value }))} className="flex-1" />
+                {subcategoryForm.image && (
+                  <div className="w-10 h-10 rounded border overflow-hidden flex-shrink-0">
+                    <img src={subcategoryForm.image} alt="preview" className="w-full h-full object-cover" />
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           <DialogFooter>

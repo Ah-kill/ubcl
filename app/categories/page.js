@@ -98,7 +98,7 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin }) {
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <div className="flex items-center gap-2 cursor-pointer" onClick={() => onNavigate('categories')}>
-              <img src="/logo.png" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-cover" />
+              <img src="/logo.png" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-contain" />
               <div className="hidden sm:block">
                 <h1 className="font-bold text-lg">SDLM</h1>
                 <p className="text-xs text-muted-foreground">Sri Dhanalaxmi Marketing</p>
