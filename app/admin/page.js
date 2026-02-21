@@ -7,7 +7,6 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -131,11 +130,6 @@ export default function AdminPage() {
     setStats(statsData);
   };
 
-  const refreshOrders = async () => {
-    const [ordersData, statsData] = await Promise.all([api.get('/orders?admin=true'), api.get('/admin/stats')]);
-    setOrders(Array.isArray(ordersData) ? ordersData : []);
-    setStats(statsData);
-  };
 
   const refreshUsers = async () => {
     const usersData = await api.get('/users');
@@ -148,7 +142,15 @@ export default function AdminPage() {
     try {
       await api.delete(`/${type}/${id}`);
       toast.success('Deleted successfully');
-      if (type === 'products') refreshProducts(); else refreshCatalog();
+      // Update local state immediately so UI reflects change without reload
+      if (type === 'categories') {
+        setCategories(prev => prev.filter(c => c.id !== id));
+        setSubcategories(prev => prev.filter(s => s.categoryId !== id));
+      } else if (type === 'subcategories') {
+        setSubcategories(prev => prev.filter(s => s.id !== id));
+      } else if (type === 'products') {
+        setProducts(prev => prev.filter(p => p.id !== id));
+      }
     } catch { toast.error('Failed to delete'); }
     setDeletingId(null);
   };
@@ -533,19 +535,19 @@ export default function AdminPage() {
                 <h3 className="font-semibold shrink-0">Categories & Subcategories</h3>
                 <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
                   {/* Categories Excel */}
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadExport('categories')} title="Download Categories Excel">
-                    <Download className="w-4 h-4" />
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5 shrink-0 text-xs" onClick={() => downloadExport('categories')}>
+                    <Download className="w-3.5 h-3.5" /> Cat
                   </Button>
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => catFileRef.current?.click()} disabled={uploadLoading} title="Upload Categories Excel">
-                    <Upload className="w-4 h-4" />
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5 shrink-0 text-xs" onClick={() => catFileRef.current?.click()} disabled={uploadLoading}>
+                    <Upload className="w-3.5 h-3.5" /> Cat
                   </Button>
                   <span className="w-px h-5 bg-border shrink-0" />
                   {/* Subcategories Excel */}
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadExport('subcategories')} title="Download Subcategories Excel">
-                    <Download className="w-4 h-4" />
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5 shrink-0 text-xs" onClick={() => downloadExport('subcategories')}>
+                    <Download className="w-3.5 h-3.5" /> Sub
                   </Button>
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => subFileRef.current?.click()} disabled={uploadLoading} title="Upload Subcategories Excel">
-                    <Upload className="w-4 h-4" />
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5 shrink-0 text-xs" onClick={() => subFileRef.current?.click()} disabled={uploadLoading}>
+                    <Upload className="w-3.5 h-3.5" /> Sub
                   </Button>
                   <span className="w-px h-5 bg-border shrink-0" />
                   <Button size="sm" className="shrink-0" onClick={() => openCategoryModal()}>
