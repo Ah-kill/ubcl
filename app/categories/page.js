@@ -17,6 +17,7 @@ import {
   CreditCard, CheckCircle, Eye
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
+import { calculateOrderPricing } from '@/lib/pricing-config';
 
 // ============ ONBOARDING DIALOG ============
 function OnboardingDialog({ open, onComplete }) {
@@ -559,11 +560,39 @@ function CartPage({ onCheckout, onBack }) {
 function CheckoutPage({ onSuccess, onBack }) {
   const { user, cart, cartTotal, clearCart } = useApp();
   const [loading, setLoading] = useState(false);
+  const [storeConfig, setStoreConfig] = useState(null);
+  const [pricing, setPricing] = useState(null);
   const [form, setForm] = useState({
     name: user?.name || '', storeName: user?.storeName || '',
     phone: user?.phone || '', address: user?.address || '',
-    transportMode: 'standard'
+    transportMode: 'standard',
+    shippingZone: 'Regional'
   });
+
+  // Load store config and calculate pricing
+  useEffect(() => {
+    const loadConfig = async () => {
+      const config = await api.get('/configurations/store-config');
+      if (!config.error) {
+        setStoreConfig(config);
+        calculatePricing(config, form.shippingZone);
+      }
+    };
+    if (cart.length > 0) loadConfig();
+  }, [cart.length]);
+
+  // Recalculate pricing when shipping zone changes
+  useEffect(() => {
+    if (storeConfig) {
+      calculatePricing(storeConfig, form.shippingZone);
+    }
+  }, [form.shippingZone, storeConfig]);
+
+  const calculatePricing = (config, zone) => {
+    if (!config || cart.length === 0) return;
+    const pricingData = calculateOrderPricing(cart, config, { shippingZone: zone });
+    setPricing(pricingData);
+  };
 
   const handlePlaceOrder = async () => {
     if (!form.name || !form.phone || !form.address) {
@@ -574,7 +603,9 @@ function CheckoutPage({ onSuccess, onBack }) {
     try {
       const order = await api.post('/orders', {
         userId: user?.id, items: cart, customerDetails: form,
-        totalAmount: cartTotal, transportMode: form.transportMode
+        totalAmount: pricing?.total || cartTotal,
+        transportMode: form.transportMode,
+        shippingZone: form.shippingZone
       });
       if (order.id) {
         clearCart();
@@ -627,16 +658,33 @@ function CheckoutPage({ onSuccess, onBack }) {
                 <Input id="address" placeholder="Full delivery address" value={form.address}
                   onChange={(e) => setForm(prev => ({ ...prev, address: e.target.value }))} />
               </div>
-              <div className="space-y-2">
-                <Label>Transport Mode</Label>
-                <Select value={form.transportMode} onValueChange={(v) => setForm(prev => ({ ...prev, transportMode: v }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="standard">Standard Delivery</SelectItem>
-                    <SelectItem value="express">Express Delivery</SelectItem>
-                    <SelectItem value="pickup">Self Pickup</SelectItem>
-                  </SelectContent>
-                </Select>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Transport Mode</Label>
+                  <Select value={form.transportMode} onValueChange={(v) => setForm(prev => ({ ...prev, transportMode: v }))}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="standard">Standard Delivery</SelectItem>
+                      <SelectItem value="express">Express Delivery</SelectItem>
+                      <SelectItem value="pickup">Self Pickup</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {storeConfig?.shipping?.enabled && storeConfig.shipping.zones.length > 0 && (
+                  <div className="space-y-2">
+                    <Label>Shipping Zone</Label>
+                    <Select value={form.shippingZone} onValueChange={(v) => setForm(prev => ({ ...prev, shippingZone: v }))}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {storeConfig.shipping.zones.map((zone) => (
+                          <SelectItem key={zone.name} value={zone.name}>
+                            {zone.name} (₹{zone.fee}) - {zone.minDays}-{zone.maxDays} days
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
             </div>
           </Card>
@@ -652,25 +700,130 @@ function CheckoutPage({ onSuccess, onBack }) {
           </Card>
         </div>
         <div>
-          <Card className="p-6 sticky top-24">
-            <h3 className="font-semibold text-lg mb-4">Order Summary</h3>
-            <div className="max-h-64 overflow-y-auto space-y-3 mb-4">
-              {cart.map(item => (
-                <div key={`${item.productId}-${item.variantId}`} className="flex justify-between text-sm">
-                  <span className="flex-1">{item.productName} ({item.variantName}) x {item.quantity}</span>
-                  <span className="font-medium">₹{item.price * item.quantity}</span>
+          <Card className="p-4 md:p-6 sticky top-24">
+            <h3 className="font-semibold text-base md:text-lg mb-4">Order Summary</h3>
+
+            {/* Loading State */}
+            {!pricing ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary" />
+              </div>
+            ) : (
+              <>
+                {/* Items List */}
+                <div className="max-h-48 overflow-y-auto space-y-2 mb-4">
+                  {pricing.itemDetails.map((item, idx) => (
+                    <div key={idx} className="flex justify-between text-sm">
+                      <span className="flex-1 text-muted-foreground">
+                        {item.name} ({item.variant}) × {item.quantity}
+                      </span>
+                      <span className="font-medium">₹{item.total}</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-            <Separator className="my-4" />
-            <div className="space-y-2">
-              <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>₹{cartTotal}</span></div>
-              <div className="flex justify-between"><span className="text-muted-foreground">Shipping</span><span className="text-green-600">Free</span></div>
-              <div className="flex justify-between text-lg font-bold pt-2 border-t"><span>Total</span><span>₹{cartTotal}</span></div>
-            </div>
-            <Button className="w-full mt-6" size="lg" onClick={handlePlaceOrder} disabled={loading}>
-              {loading ? 'Processing...' : 'Place Order'}
-            </Button>
+
+                <Separator className="my-4" />
+
+                {/* Pricing Breakdown */}
+                <div className="space-y-2 text-sm">
+                  {/* Subtotal */}
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Subtotal ({pricing.items} items)</span>
+                    <span className="font-medium">₹{pricing.subtotal}</span>
+                  </div>
+
+                  {/* Product Discount */}
+                  {pricing.discount.applied && (
+                    <div className="flex justify-between text-green-600">
+                      <span>
+                        {pricing.discount.label}
+                        {pricing.discount.type === 'percentage' ? ` (${pricing.discount.value}%)` : ` (-₹${pricing.discount.value})`}
+                      </span>
+                      <span>-₹{pricing.discount.amount}</span>
+                    </div>
+                  )}
+
+                  {/* Discounted Subtotal */}
+                  {pricing.discount.applied && (
+                    <div className="flex justify-between font-medium">
+                      <span>Subtotal after discount</span>
+                      <span>₹{pricing.discountedSubtotal}</span>
+                    </div>
+                  )}
+
+                  {/* Shipping */}
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">
+                      Shipping ({pricing.shipping.zone})
+                    </span>
+                    <span className={pricing.shipping.freeShippingApplied ? 'text-green-600 font-medium' : 'font-medium'}>
+                      {pricing.shipping.freeShippingApplied ? (
+                        'FREE'
+                      ) : pricing.shipping.fee === 0 ? (
+                        'FREE'
+                      ) : (
+                        `₹${pricing.shipping.fee}`
+                      )}
+                    </span>
+                  </div>
+
+                  {/* Shipping Discount */}
+                  {pricing.shipping.discount.applied && (
+                    <div className="flex justify-between text-green-600 text-xs">
+                      <span>{pricing.shipping.discount.label}</span>
+                      <span>-₹{pricing.shipping.discount.amount}</span>
+                    </div>
+                  )}
+
+                  {/* Final Shipping Fee */}
+                  {pricing.shipping.discount.applied && (
+                    <div className="flex justify-between text-xs">
+                      <span className="text-muted-foreground">Final shipping fee</span>
+                      <span className="font-medium">₹{pricing.shipping.finalFee}</span>
+                    </div>
+                  )}
+
+                  {/* Tax */}
+                  {pricing.tax.applied && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">{pricing.tax.label}</span>
+                      <span className="font-medium">₹{pricing.tax.amount}</span>
+                    </div>
+                  )}
+                </div>
+
+                <Separator className="my-4" />
+
+                {/* Total */}
+                <div className="flex justify-between items-center text-lg font-bold">
+                  <span>Total</span>
+                  <span className="text-xl">₹{pricing.total}</span>
+                </div>
+
+                {/* Savings Badge */}
+                {pricing.savings.total > 0 && (
+                  <div className="mt-3 bg-green-50 rounded-lg p-3 text-center">
+                    <p className="text-green-700 font-semibold text-sm">
+                      🎉 You Save: ₹{pricing.savings.total}
+                    </p>
+                    {pricing.savings.productDiscount > 0 && (
+                      <p className="text-green-600 text-xs mt-1">
+                        Product discount: ₹{pricing.savings.productDiscount}
+                      </p>
+                    )}
+                    {pricing.savings.shippingDiscount > 0 && (
+                      <p className="text-green-600 text-xs">
+                        Shipping discount: ₹{pricing.savings.shippingDiscount}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <Button className="w-full mt-6" size="lg" onClick={handlePlaceOrder} disabled={loading}>
+                  {loading ? 'Processing...' : 'Place Order'}
+                </Button>
+              </>
+            )}
           </Card>
         </div>
       </div>

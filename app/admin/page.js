@@ -38,6 +38,10 @@ export default function AdminPage() {
   const [bannerConfig, setBannerConfig] = useState({ enabled: false, imageUrl: '', heading: '', subMessage: '' });
   const [bannerSaving, setBannerSaving] = useState(false);
 
+  // Store config state (pricing & shipping)
+  const [storeConfig, setStoreConfig] = useState(null);
+  const [storeSaving, setStoreSaving] = useState(false);
+
   // Excel import refs and state
   const catFileRef = useRef(null);
   const subFileRef = useRef(null);
@@ -83,7 +87,7 @@ export default function AdminPage() {
 
   const loadAdminData = async () => {
     try {
-      const [statsData, catsData, subcatsData, prodsData, ordersData, usersData, bannerData] = await Promise.all([
+      const [statsData, catsData, subcatsData, prodsData, ordersData, usersData, bannerData, storeData] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/categories'),
         api.get('/subcategories'),
@@ -91,6 +95,7 @@ export default function AdminPage() {
         api.get('/orders?admin=true'),
         api.get('/users'),
         api.get('/configurations/promotionBanner'),
+        api.get('/configurations/store-config'),
       ]);
       setStats(statsData);
       setCategories(Array.isArray(catsData) ? catsData : []);
@@ -99,6 +104,7 @@ export default function AdminPage() {
       setOrders(Array.isArray(ordersData) ? ordersData : []);
       setUsers(Array.isArray(usersData) ? usersData : []);
       if (!bannerData.error) setBannerConfig(prev => ({ ...prev, ...bannerData }));
+      if (!storeData.error) setStoreConfig(storeData);
     } catch {
       toast.error('Failed to load admin data');
     }
@@ -326,6 +332,39 @@ export default function AdminPage() {
       toast.success('Banner updated');
     } catch { toast.error('Failed to save banner'); }
     setBannerSaving(false);
+  };
+
+  const saveStoreConfig = async () => {
+    // Validate configuration
+    if (storeConfig.discount.enabled) {
+      if (storeConfig.discount.type === 'percentage' && (storeConfig.discount.value < 0 || storeConfig.discount.value > 100)) {
+        toast.error('Discount percentage must be between 0-100');
+        return;
+      }
+      if (storeConfig.discount.type === 'fixed' && storeConfig.discount.value < 0) {
+        toast.error('Discount amount cannot be negative');
+        return;
+      }
+    }
+    if (storeConfig.tax.enabled && (storeConfig.tax.rate < 0 || storeConfig.tax.rate > 100)) {
+      toast.error('Tax rate must be between 0-100');
+      return;
+    }
+
+    setStoreSaving(true);
+    try {
+      const result = await api.put('/configurations/store-config', storeConfig);
+      if (result.error) {
+        toast.error(result.error);
+        setStoreSaving(false);
+        return;
+      }
+      setStoreConfig(result);
+      toast.success('Store configuration updated successfully');
+    } catch (err) {
+      toast.error('Failed to save store configuration');
+    }
+    setStoreSaving(false);
   };
 
   const getStatusColor = (status) => {
@@ -669,75 +708,426 @@ export default function AdminPage() {
 
           {/* Settings */}
           <TabsContent value="settings">
-            <Card className="p-6">
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="font-semibold text-lg">Promotion Banner</h3>
-                <Badge variant={bannerConfig.enabled ? 'default' : 'secondary'}
-                  className={bannerConfig.enabled ? 'bg-green-100 text-green-800' : ''}>
-                  {bannerConfig.enabled ? 'Live' : 'Off'}
-                </Badge>
-              </div>
-              <div className="space-y-5">
-                <div className="flex items-center gap-3">
-                  <Switch
-                    id="banner-enabled"
-                    checked={bannerConfig.enabled}
-                    onCheckedChange={(val) => setBannerConfig(prev => ({ ...prev, enabled: val }))}
-                  />
-                  <Label htmlFor="banner-enabled">Show banner to all users</Label>
-                </div>
-
-                <div className="space-y-2">
-                  <Label>Image URL</Label>
-                  <Input
-                    placeholder="https://example.com/banner.jpg"
-                    value={bannerConfig.imageUrl}
-                    onChange={(e) => setBannerConfig(prev => ({ ...prev, imageUrl: e.target.value }))}
-                    className={bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl) ? 'border-destructive' : ''}
-                  />
-                  <p className="text-xs text-muted-foreground">Recommended: 1200×400px, landscape image. Must be an HTTPS URL.</p>
-                  {bannerConfig.imageUrl && isValidImageUrl(bannerConfig.imageUrl) && (
-                    <div className="w-full h-32 rounded-md overflow-hidden border">
-                      <img src={bannerConfig.imageUrl} alt="Banner preview" className="w-full h-full object-cover" />
+            <div className="space-y-4">
+              {/* Store Configuration Loading State */}
+              {!storeConfig ? (
+                <Card className="p-6">
+                  <div className="flex items-center justify-center py-8">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+                  </div>
+                </Card>
+              ) : (
+                <>
+                  {/* Shipping Configuration */}
+                  <Card className="p-4 md:p-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="font-semibold text-base md:text-lg">Shipping Configuration</h3>
+                      <Badge variant={storeConfig.shipping.enabled ? 'default' : 'secondary'}
+                        className={storeConfig.shipping.enabled ? 'bg-green-100 text-green-800' : ''}>
+                        {storeConfig.shipping.enabled ? 'Active' : 'Off'}
+                      </Badge>
                     </div>
-                  )}
-                  {bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl) && (
-                    <p className="text-xs text-destructive">URL must start with https://</p>
-                  )}
-                </div>
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-3">
+                        <Switch
+                          id="shipping-enabled"
+                          checked={storeConfig.shipping.enabled}
+                          onCheckedChange={(val) => setStoreConfig(prev => ({ ...prev, shipping: { ...prev.shipping, enabled: val } }))}
+                        />
+                        <Label htmlFor="shipping-enabled" className="text-sm">Enable shipping fees</Label>
+                      </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label>Heading</Label>
-                    <span className="text-xs text-muted-foreground">{bannerConfig.heading.length}/100</span>
-                  </div>
-                  <Input
-                    placeholder="e.g. Special Offer — 20% off this week!"
-                    maxLength={100}
-                    value={bannerConfig.heading}
-                    onChange={(e) => setBannerConfig(prev => ({ ...prev, heading: e.target.value }))}
-                  />
-                </div>
+                      {storeConfig.shipping.enabled && (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-2">
+                              <Label className="text-sm">Default Shipping Fee (₹)</Label>
+                              <Input
+                                type="number"
+                                min="0"
+                                value={storeConfig.shipping.defaultFee}
+                                onChange={(e) => setStoreConfig(prev => ({
+                                  ...prev, shipping: { ...prev.shipping, defaultFee: Number(e.target.value) || 0 }
+                                }))}
+                              />
+                            </div>
+                            <div className="space-y-2">
+                              <Label className="text-sm">Free Shipping Above (₹)</Label>
+                              <Input
+                                type="number"
+                                min="0"
+                                value={storeConfig.shipping.freeShippingThreshold}
+                                onChange={(e) => setStoreConfig(prev => ({
+                                  ...prev, shipping: { ...prev.shipping, freeShippingThreshold: Number(e.target.value) || 0 }
+                                }))}
+                              />
+                              <p className="text-xs text-muted-foreground">Set to 0 to disable free shipping</p>
+                            </div>
+                          </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label>Sub-message</Label>
-                    <span className="text-xs text-muted-foreground">{bannerConfig.subMessage.length}/200</span>
-                  </div>
-                  <Textarea
-                    placeholder="e.g. Use code SAVE20 at checkout. Valid until Sunday."
-                    maxLength={200}
-                    rows={3}
-                    value={bannerConfig.subMessage}
-                    onChange={(e) => setBannerConfig(prev => ({ ...prev, subMessage: e.target.value }))}
-                  />
-                </div>
+                          {/* Shipping Zones */}
+                          <div className="space-y-3">
+                            <Label className="text-sm font-semibold">Shipping Zones</Label>
+                            {storeConfig.shipping.zones.map((zone, idx) => (
+                              <Card key={idx} className="p-3 bg-muted/30">
+                                <div className="flex items-center justify-between mb-2">
+                                  <span className="font-medium text-sm">{zone.name}</span>
+                                  {storeConfig.shipping.defaultZone === zone.name && (
+                                    <Badge variant="outline" className="text-xs">Default</Badge>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-3 gap-2">
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Fee (₹)</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      className="h-9 text-sm"
+                                      value={zone.fee}
+                                      onChange={(e) => {
+                                        const newZones = [...storeConfig.shipping.zones];
+                                        newZones[idx].fee = Number(e.target.value) || 0;
+                                        setStoreConfig(prev => ({ ...prev, shipping: { ...prev.shipping, zones: newZones } }));
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Min Days</Label>
+                                    <Input
+                                      type="number"
+                                      min="1"
+                                      className="h-9 text-sm"
+                                      value={zone.minDays}
+                                      onChange={(e) => {
+                                        const newZones = [...storeConfig.shipping.zones];
+                                        newZones[idx].minDays = Number(e.target.value) || 1;
+                                        setStoreConfig(prev => ({ ...prev, shipping: { ...prev.shipping, zones: newZones } }));
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Max Days</Label>
+                                    <Input
+                                      type="number"
+                                      min="1"
+                                      className="h-9 text-sm"
+                                      value={zone.maxDays}
+                                      onChange={(e) => {
+                                        const newZones = [...storeConfig.shipping.zones];
+                                        newZones[idx].maxDays = Number(e.target.value) || 1;
+                                        setStoreConfig(prev => ({ ...prev, shipping: { ...prev.shipping, zones: newZones } }));
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              </Card>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </Card>
 
-                <Button onClick={saveBannerConfig} disabled={bannerSaving || (bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl))}>
-                  {bannerSaving ? 'Saving...' : 'Save Banner'}
-                </Button>
-              </div>
-            </Card>
+                  {/* Product Discount */}
+                  <Card className="p-4 md:p-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="font-semibold text-base md:text-lg">Product Discount</h3>
+                      <Badge variant={storeConfig.discount.enabled ? 'default' : 'secondary'}
+                        className={storeConfig.discount.enabled ? 'bg-green-100 text-green-800' : ''}>
+                        {storeConfig.discount.enabled ? 'Active' : 'Off'}
+                      </Badge>
+                    </div>
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-3">
+                        <Switch
+                          id="discount-enabled"
+                          checked={storeConfig.discount.enabled}
+                          onCheckedChange={(val) => setStoreConfig(prev => ({ ...prev, discount: { ...prev.discount, enabled: val } }))}
+                        />
+                        <Label htmlFor="discount-enabled" className="text-sm">Enable product discount</Label>
+                      </div>
+
+                      {storeConfig.discount.enabled && (
+                        <>
+                          <div className="space-y-2">
+                            <Label className="text-sm">Discount Type</Label>
+                            <Select
+                              value={storeConfig.discount.type}
+                              onValueChange={(val) => setStoreConfig(prev => ({ ...prev, discount: { ...prev.discount, type: val } }))}
+                            >
+                              <SelectTrigger>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="percentage">Percentage (%)</SelectItem>
+                                <SelectItem value="fixed">Fixed Amount (₹)</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-2">
+                              <Label className="text-sm">
+                                {storeConfig.discount.type === 'percentage' ? 'Discount (%)' : 'Discount Amount (₹)'}
+                              </Label>
+                              <Input
+                                type="number"
+                                min="0"
+                                max={storeConfig.discount.type === 'percentage' ? 100 : undefined}
+                                value={storeConfig.discount.value}
+                                onChange={(e) => setStoreConfig(prev => ({
+                                  ...prev, discount: { ...prev.discount, value: Number(e.target.value) || 0 }
+                                }))}
+                              />
+                            </div>
+                            <div className="space-y-2">
+                              <Label className="text-sm">Display Label</Label>
+                              <Input
+                                placeholder="e.g. Special Discount"
+                                value={storeConfig.discount.label}
+                                onChange={(e) => setStoreConfig(prev => ({
+                                  ...prev, discount: { ...prev.discount, label: e.target.value }
+                                }))}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-2">
+                              <Label className="text-sm">Min Order Amount (₹)</Label>
+                              <Input
+                                type="number"
+                                min="0"
+                                value={storeConfig.discount.minOrderAmount}
+                                onChange={(e) => setStoreConfig(prev => ({
+                                  ...prev, discount: { ...prev.discount, minOrderAmount: Number(e.target.value) || 0 }
+                                }))}
+                              />
+                              <p className="text-xs text-muted-foreground">Apply only if order ≥ this amount</p>
+                            </div>
+                            <div className="space-y-2">
+                              <Label className="text-sm">Max Discount Cap (₹)</Label>
+                              <Input
+                                type="number"
+                                min="0"
+                                value={storeConfig.discount.maxDiscountAmount}
+                                onChange={(e) => setStoreConfig(prev => ({
+                                  ...prev, discount: { ...prev.discount, maxDiscountAmount: Number(e.target.value) || 0 }
+                                }))}
+                              />
+                              <p className="text-xs text-muted-foreground">0 = unlimited</p>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </Card>
+
+                  {/* Shipping Discount */}
+                  <Card className="p-4 md:p-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="font-semibold text-base md:text-lg">Shipping Discount</h3>
+                      <Badge variant={storeConfig.shippingDiscount.enabled ? 'default' : 'secondary'}
+                        className={storeConfig.shippingDiscount.enabled ? 'bg-green-100 text-green-800' : ''}>
+                        {storeConfig.shippingDiscount.enabled ? 'Active' : 'Off'}
+                      </Badge>
+                    </div>
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-3">
+                        <Switch
+                          id="shipping-discount-enabled"
+                          checked={storeConfig.shippingDiscount.enabled}
+                          onCheckedChange={(val) => setStoreConfig(prev => ({ ...prev, shippingDiscount: { ...prev.shippingDiscount, enabled: val } }))}
+                        />
+                        <Label htmlFor="shipping-discount-enabled" className="text-sm">Enable shipping discount</Label>
+                      </div>
+
+                      {storeConfig.shippingDiscount.enabled && (
+                        <>
+                          <div className="space-y-2">
+                            <Label className="text-sm">Discount Type</Label>
+                            <Select
+                              value={storeConfig.shippingDiscount.type}
+                              onValueChange={(val) => setStoreConfig(prev => ({ ...prev, shippingDiscount: { ...prev.shippingDiscount, type: val } }))}
+                            >
+                              <SelectTrigger>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="percentage">Percentage (%)</SelectItem>
+                                <SelectItem value="fixed">Fixed Amount (₹)</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-2">
+                              <Label className="text-sm">
+                                {storeConfig.shippingDiscount.type === 'percentage' ? 'Discount (%)' : 'Discount Amount (₹)'}
+                              </Label>
+                              <Input
+                                type="number"
+                                min="0"
+                                max={storeConfig.shippingDiscount.type === 'percentage' ? 100 : undefined}
+                                value={storeConfig.shippingDiscount.value}
+                                onChange={(e) => setStoreConfig(prev => ({
+                                  ...prev, shippingDiscount: { ...prev.shippingDiscount, value: Number(e.target.value) || 0 }
+                                }))}
+                              />
+                            </div>
+                            <div className="space-y-2">
+                              <Label className="text-sm">Display Label</Label>
+                              <Input
+                                placeholder="e.g. Shipping Discount"
+                                value={storeConfig.shippingDiscount.label}
+                                onChange={(e) => setStoreConfig(prev => ({
+                                  ...prev, shippingDiscount: { ...prev.shippingDiscount, label: e.target.value }
+                                }))}
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </Card>
+
+                  {/* Tax Configuration */}
+                  <Card className="p-4 md:p-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="font-semibold text-base md:text-lg">Tax Configuration</h3>
+                      <Badge variant={storeConfig.tax.enabled ? 'default' : 'secondary'}
+                        className={storeConfig.tax.enabled ? 'bg-green-100 text-green-800' : ''}>
+                        {storeConfig.tax.enabled ? 'Active' : 'Off'}
+                      </Badge>
+                    </div>
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-3">
+                        <Switch
+                          id="tax-enabled"
+                          checked={storeConfig.tax.enabled}
+                          onCheckedChange={(val) => setStoreConfig(prev => ({ ...prev, tax: { ...prev.tax, enabled: val } }))}
+                        />
+                        <Label htmlFor="tax-enabled" className="text-sm">Enable tax (GST)</Label>
+                      </div>
+
+                      {storeConfig.tax.enabled && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-2">
+                            <Label className="text-sm">Tax Rate (%)</Label>
+                            <Input
+                              type="number"
+                              min="0"
+                              max="100"
+                              value={storeConfig.tax.rate}
+                              onChange={(e) => setStoreConfig(prev => ({
+                                ...prev, tax: { ...prev.tax, rate: Number(e.target.value) || 0 }
+                              }))}
+                            />
+                            <p className="text-xs text-muted-foreground">E.g., 18 for 18% GST</p>
+                          </div>
+                          <div className="space-y-2">
+                            <Label className="text-sm">Display Label</Label>
+                            <Input
+                              placeholder="e.g. GST (18%)"
+                              value={storeConfig.tax.label}
+                              onChange={(e) => setStoreConfig(prev => ({
+                                ...prev, tax: { ...prev.tax, label: e.target.value }
+                              }))}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </Card>
+
+                  {/* Save Button */}
+                  <Card className="p-4 md:p-6 bg-muted/30">
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                      <div>
+                        <h4 className="font-medium text-sm">Store Configuration</h4>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Changes apply to all new orders immediately
+                        </p>
+                      </div>
+                      <Button onClick={saveStoreConfig} disabled={storeSaving} className="w-full sm:w-auto">
+                        {storeSaving ? 'Saving...' : 'Save Configuration'}
+                      </Button>
+                    </div>
+                  </Card>
+
+                  {/* Promotion Banner Section */}
+                  <Card className="p-4 md:p-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="font-semibold text-base md:text-lg">Promotion Banner</h3>
+                      <Badge variant={bannerConfig.enabled ? 'default' : 'secondary'}
+                        className={bannerConfig.enabled ? 'bg-green-100 text-green-800' : ''}>
+                        {bannerConfig.enabled ? 'Live' : 'Off'}
+                      </Badge>
+                    </div>
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-3">
+                        <Switch
+                          id="banner-enabled"
+                          checked={bannerConfig.enabled}
+                          onCheckedChange={(val) => setBannerConfig(prev => ({ ...prev, enabled: val }))}
+                        />
+                        <Label htmlFor="banner-enabled" className="text-sm">Show banner to all users</Label>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-sm">Image URL</Label>
+                        <Input
+                          placeholder="https://example.com/banner.jpg"
+                          value={bannerConfig.imageUrl}
+                          onChange={(e) => setBannerConfig(prev => ({ ...prev, imageUrl: e.target.value }))}
+                          className={bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl) ? 'border-destructive' : ''}
+                        />
+                        <p className="text-xs text-muted-foreground">Recommended: 1200×400px, landscape image. Must be an HTTPS URL.</p>
+                        {bannerConfig.imageUrl && isValidImageUrl(bannerConfig.imageUrl) && (
+                          <div className="w-full h-32 rounded-md overflow-hidden border">
+                            <img src={bannerConfig.imageUrl} alt="Banner preview" className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                        {bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl) && (
+                          <p className="text-xs text-destructive">URL must start with https://</p>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <Label className="text-sm">Heading</Label>
+                          <span className="text-xs text-muted-foreground">{bannerConfig.heading.length}/100</span>
+                        </div>
+                        <Input
+                          placeholder="e.g. Special Offer — 20% off this week!"
+                          maxLength={100}
+                          value={bannerConfig.heading}
+                          onChange={(e) => setBannerConfig(prev => ({ ...prev, heading: e.target.value }))}
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <Label className="text-sm">Sub-message</Label>
+                          <span className="text-xs text-muted-foreground">{bannerConfig.subMessage.length}/200</span>
+                        </div>
+                        <Textarea
+                          placeholder="e.g. Use code SAVE20 at checkout. Valid until Sunday."
+                          maxLength={200}
+                          rows={3}
+                          value={bannerConfig.subMessage}
+                          onChange={(e) => setBannerConfig(prev => ({ ...prev, subMessage: e.target.value }))}
+                        />
+                      </div>
+
+                      <Button onClick={saveBannerConfig} disabled={bannerSaving || (bannerConfig.imageUrl && !isValidImageUrl(bannerConfig.imageUrl))} className="w-full sm:w-auto">
+                        {bannerSaving ? 'Saving...' : 'Save Banner'}
+                      </Button>
+                    </div>
+                  </Card>
+                </>
+              )}
+            </div>
           </TabsContent>
         </Tabs>
       </div>
@@ -949,10 +1339,13 @@ export default function AdminPage() {
                 </div>
                 <div className="p-3 bg-muted rounded-lg">
                   <p className="text-xs text-muted-foreground mb-1">Total</p>
-                  <p className="font-bold">₹{selectedOrderDetail.totalAmount}</p>
+                  <p className="font-bold">₹{selectedOrderDetail.pricing?.total || selectedOrderDetail.totalAmount}</p>
                 </div>
               </div>
+
+              {/* Order Items */}
               <div className="space-y-2">
+                <h4 className="font-semibold text-sm">Order Items</h4>
                 {selectedOrderDetail.items?.map((item, idx) => (
                   <div key={idx} className="flex gap-3 p-3 border rounded-lg">
                     <div className="w-12 h-12 bg-muted rounded overflow-hidden flex-shrink-0">
@@ -969,6 +1362,85 @@ export default function AdminPage() {
                   </div>
                 ))}
               </div>
+
+              {/* Pricing Breakdown */}
+              {selectedOrderDetail.pricing && (
+                <div className="p-4 border rounded-lg bg-muted/30">
+                  <h4 className="font-semibold text-sm mb-3">Pricing Breakdown</h4>
+                  <div className="space-y-2 text-sm">
+                    {/* Subtotal */}
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Subtotal ({selectedOrderDetail.pricing.items} items)</span>
+                      <span className="font-medium">₹{selectedOrderDetail.pricing.subtotal}</span>
+                    </div>
+
+                    {/* Product Discount */}
+                    {selectedOrderDetail.pricing.discount?.applied && (
+                      <>
+                        <div className="flex justify-between text-green-600">
+                          <span>
+                            {selectedOrderDetail.pricing.discount.label}
+                            {selectedOrderDetail.pricing.discount.type === 'percentage'
+                              ? ` (${selectedOrderDetail.pricing.discount.value}%)`
+                              : ` (-₹${selectedOrderDetail.pricing.discount.value})`}
+                          </span>
+                          <span>-₹{selectedOrderDetail.pricing.discount.amount}</span>
+                        </div>
+                        <div className="flex justify-between font-medium">
+                          <span>After discount</span>
+                          <span>₹{selectedOrderDetail.pricing.discountedSubtotal}</span>
+                        </div>
+                      </>
+                    )}
+
+                    {/* Shipping */}
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">
+                        Shipping ({selectedOrderDetail.pricing.shipping?.zone || 'Standard'})
+                      </span>
+                      <span className={selectedOrderDetail.pricing.shipping?.freeShippingApplied ? 'text-green-600 font-medium' : 'font-medium'}>
+                        {selectedOrderDetail.pricing.shipping?.freeShippingApplied ? 'FREE' : `₹${selectedOrderDetail.pricing.shipping?.finalFee || 0}`}
+                      </span>
+                    </div>
+
+                    {/* Shipping Discount */}
+                    {selectedOrderDetail.pricing.shipping?.discount?.applied && (
+                      <div className="flex justify-between text-green-600 text-xs">
+                        <span>{selectedOrderDetail.pricing.shipping.discount.label}</span>
+                        <span>-₹{selectedOrderDetail.pricing.shipping.discount.amount}</span>
+                      </div>
+                    )}
+
+                    {/* Tax */}
+                    {selectedOrderDetail.pricing.tax?.applied && (
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">{selectedOrderDetail.pricing.tax.label}</span>
+                        <span className="font-medium">₹{selectedOrderDetail.pricing.tax.amount}</span>
+                      </div>
+                    )}
+
+                    {/* Separator */}
+                    <div className="border-t pt-2 mt-2" />
+
+                    {/* Total */}
+                    <div className="flex justify-between font-bold text-base">
+                      <span>Total</span>
+                      <span>₹{selectedOrderDetail.pricing.total}</span>
+                    </div>
+
+                    {/* Savings */}
+                    {selectedOrderDetail.pricing.savings?.total > 0 && (
+                      <div className="bg-green-50 rounded p-2 mt-2">
+                        <p className="text-green-700 font-semibold text-center text-xs">
+                          Customer Saved: ₹{selectedOrderDetail.pricing.savings.total}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Customer & Delivery Details */}
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="p-4 border rounded-lg">
                   <h4 className="font-semibold mb-2 flex items-center gap-2"><User className="w-4 h-4" /> Customer</h4>
