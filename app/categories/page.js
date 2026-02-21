@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import {
   ShoppingCart, Package, User, MapPin, ChevronLeft, Plus, Minus,
   Trash2, LogOut, Settings, ShoppingBag, Grid, Menu, X,
-  CreditCard, CheckCircle, Eye
+  CreditCard, CheckCircle, Eye, LayoutGrid, List, ChevronRight
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 import { calculateOrderPricing } from '@/lib/pricing-config';
@@ -177,6 +177,17 @@ function CategoryPage({ onSelectCategory }) {
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [viewMode, setViewMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('categoryViewMode') || 'grid';
+    }
+    return 'grid';
+  });
+
+  const toggleView = (mode) => {
+    setViewMode(mode);
+    localStorage.setItem('categoryViewMode', mode);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -202,14 +213,34 @@ function CategoryPage({ onSelectCategory }) {
   }
 
   return (
-    <div className="container mx-auto px-4 py-6">
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold">Shop by Category</h2>
-        <p className="text-muted-foreground">Browse our wide range of products</p>
+    <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6">
+      {/* Header row */}
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold">Shop by Category</h2>
+          <p className="text-xs sm:text-sm text-muted-foreground">Browse our wide range of products</p>
+        </div>
+        {/* View toggle — like Google Drive */}
+        <div className="flex items-center gap-1 bg-muted rounded-lg p-1">
+          <button
+            onClick={() => toggleView('grid')}
+            className={`p-1.5 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            aria-label="Grid view"
+          >
+            <LayoutGrid className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => toggleView('list')}
+            className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            aria-label="List view"
+          >
+            <List className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {banner && !bannerDismissed && (
-        <div className="relative w-full rounded-xl overflow-hidden shadow-md mb-6 bg-white border">
+        <div className="relative w-full rounded-xl overflow-hidden shadow-md mb-4 bg-white border">
           <button
             onClick={() => setBannerDismissed(true)}
             className="absolute top-2 right-2 z-10 bg-black/40 hover:bg-black/60 text-white rounded-full p-1"
@@ -219,16 +250,16 @@ function CategoryPage({ onSelectCategory }) {
           </button>
           <div className="flex flex-col sm:flex-row">
             {banner.imageUrl ? (
-              <div className="sm:w-2/5 h-40 sm:h-auto flex-shrink-0">
+              <div className="sm:w-2/5 h-32 sm:h-auto flex-shrink-0">
                 <img src={banner.imageUrl} alt="Promotion" className="w-full h-full object-cover" />
               </div>
             ) : null}
-            <div className={`flex-1 p-4 sm:p-6 flex flex-col justify-center ${!banner.imageUrl ? 'bg-gradient-to-r from-primary/10 to-primary/5 text-center items-center' : ''}`}>
+            <div className={`flex-1 p-3 sm:p-5 flex flex-col justify-center ${!banner.imageUrl ? 'bg-gradient-to-r from-primary/10 to-primary/5 text-center items-center' : ''}`}>
               {banner.heading && (
-                <h3 className="text-lg sm:text-xl font-bold text-gray-900 mb-1">{banner.heading}</h3>
+                <h3 className="text-base sm:text-lg font-bold text-gray-900 mb-1">{banner.heading}</h3>
               )}
               {banner.subMessage && (
-                <p className="text-sm sm:text-base text-gray-600">{banner.subMessage}</p>
+                <p className="text-xs sm:text-sm text-gray-600">{banner.subMessage}</p>
               )}
             </div>
           </div>
@@ -240,23 +271,52 @@ function CategoryPage({ onSelectCategory }) {
           <p className="text-muted-foreground">No categories available</p>
           <Button className="mt-4" onClick={() => api.post('/seed', {})}>Seed Demo Data</Button>
         </Card>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      ) : viewMode === 'grid' ? (
+        /* ── GRID VIEW ── */
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
           {categories.map(category => (
-            <Card key={category.id} className="cursor-pointer hover:shadow-lg transition-shadow overflow-hidden group"
-              onClick={() => onSelectCategory(category)}>
-              <div className="aspect-video bg-muted relative overflow-hidden">
+            <div
+              key={category.id}
+              className="cursor-pointer group"
+              onClick={() => onSelectCategory(category)}
+            >
+              <div className="aspect-square rounded-xl overflow-hidden bg-muted shadow-sm group-hover:shadow-md transition-shadow mb-1.5">
                 <img
-                  src={category.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400'}
+                  src={category.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=300'}
                   alt={category.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                 />
               </div>
-              <CardContent className="p-4">
-                <h3 className="font-semibold text-lg">{category.name}</h3>
-                <p className="text-sm text-muted-foreground line-clamp-2">{category.description}</p>
-              </CardContent>
-            </Card>
+              <p className="text-xs sm:text-sm font-medium text-center leading-tight line-clamp-2 px-0.5">
+                {category.name}
+              </p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        /* ── LIST VIEW ── */
+        <div className="space-y-2">
+          {categories.map(category => (
+            <div
+              key={category.id}
+              className="flex items-center gap-3 p-2.5 sm:p-3 bg-white rounded-xl border cursor-pointer hover:border-primary/40 hover:shadow-sm transition-all active:bg-muted/50"
+              onClick={() => onSelectCategory(category)}
+            >
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden flex-shrink-0 bg-muted">
+                <img
+                  src={category.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=150'}
+                  alt={category.name}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-semibold text-sm sm:text-base">{category.name}</h3>
+                {category.description && (
+                  <p className="text-xs text-muted-foreground truncate">{category.description}</p>
+                )}
+              </div>
+              <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+            </div>
           ))}
         </div>
       )}
