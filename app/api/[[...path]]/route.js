@@ -3,6 +3,7 @@ import { connectToDatabase, getCollection } from '@/lib/firestore-db';
 import { v4 as uuidv4 } from 'uuid';
 import { seedCategories, generateSubcategories, generateProducts, resetSeedCounters } from '@/lib/seed';
 import * as XLSX from 'xlsx';
+import { DEFAULT_CONFIG, calculateOrderPricing } from '@/lib/pricing-config';
 
 // Lazy-loaded to prevent module crash from breaking all API routes
 let _verifyIdToken;
@@ -577,20 +578,60 @@ async function handleGetOrder(orderId) {
 
 async function handleCreateOrder(req) {
   const data = await req.json();
+
+  // Get store configuration for pricing calculation
+  const configurations = await getCollection('configurations');
+  const storeConfig = await configurations.findOne({ name: 'store-config' }) || DEFAULT_CONFIG;
+
+  // Calculate complete pricing breakdown
+  const pricingBreakdown = calculateOrderPricing(
+    data.items || [],
+    storeConfig,
+    {
+      shippingZone: data.shippingZone || storeConfig.shipping?.defaultZone,
+      couponCode: data.couponCode
+    }
+  );
+
+  console.log('[handleCreateOrder] Pricing breakdown:', JSON.stringify(pricingBreakdown, null, 2));
+
   const orders = await getCollection('orders');
   const carts = await getCollection('carts');
-  
+
   const order = {
     id: uuidv4(),
-    ...data,
+    userId: data.userId,
     orderNumber: `ORD-${Date.now()}`,
+
+    // Customer details
+    customerName: data.customerName || data.name,
+    customerPhone: data.customerPhone || data.phone,
+    deliveryAddress: data.deliveryAddress || data.address,
+
+    // Order items
+    items: data.items,
+
+    // Complete pricing breakdown
+    pricing: pricingBreakdown,
+
+    // Legacy fields for backward compatibility
+    totalAmount: pricingBreakdown.total,
+
+    // Order status
     status: 'pending',
     paymentStatus: 'pending',
-    createdAt: new Date().toISOString()
+
+    // Timestamps
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+
+    // Additional data
+    notes: data.notes || '',
+    couponCode: data.couponCode || null
   };
-  
+
   await orders.insertOne(order);
-  
+
   // Clear cart after order
   if (data.userId) {
     await carts.updateOne(
@@ -598,7 +639,9 @@ async function handleCreateOrder(req) {
       { $set: { items: [], updatedAt: new Date().toISOString() } }
     );
   }
-  
+
+  console.log('[handleCreateOrder] Order created:', order.orderNumber);
+
   return jsonResponse(order, 201);
 }
 
@@ -1041,6 +1084,13 @@ async function handleSeedData(force = false) {
 // ============ CONFIGURATION HANDLERS ============
 async function handleGetConfiguration(name) {
   const configurations = await getCollection('configurations');
+
+  // Special handling for store-config - return default if not found
+  if (name === 'store-config') {
+    const doc = await configurations.findOne({ name });
+    return jsonResponse(doc || DEFAULT_CONFIG);
+  }
+
   const doc = await configurations.findOne({ name });
   return jsonResponse(doc || {});
 }
@@ -1048,15 +1098,24 @@ async function handleGetConfiguration(name) {
 async function handleUpdateConfiguration(name, req) {
   const data = await req.json();
 
-  // Validate fields
-  if (data.imageUrl !== undefined && data.imageUrl !== '' && !data.imageUrl.startsWith('https://')) {
-    return jsonResponse({ error: 'Image URL must be an HTTPS URL' }, 400);
-  }
-  if (data.heading !== undefined && data.heading.length > 100) {
-    return jsonResponse({ error: 'Heading must be 100 characters or less' }, 400);
-  }
-  if (data.subMessage !== undefined && data.subMessage.length > 200) {
-    return jsonResponse({ error: 'Sub-message must be 200 characters or less' }, 400);
+  // Different validation for different config types
+  if (name === 'store-config') {
+    // Validate store configuration
+    // (Add specific validations as needed)
+    data.id = 'store-config';
+    data.name = 'store-config';
+    data.updatedAt = new Date().toISOString();
+  } else {
+    // Banner configuration validation
+    if (data.imageUrl !== undefined && data.imageUrl !== '' && !data.imageUrl.startsWith('https://')) {
+      return jsonResponse({ error: 'Image URL must be an HTTPS URL' }, 400);
+    }
+    if (data.heading !== undefined && data.heading.length > 100) {
+      return jsonResponse({ error: 'Heading must be 100 characters or less' }, 400);
+    }
+    if (data.subMessage !== undefined && data.subMessage.length > 200) {
+      return jsonResponse({ error: 'Sub-message must be 200 characters or less' }, 400);
+    }
   }
 
   const configurations = await getCollection('configurations');
