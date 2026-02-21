@@ -328,6 +328,17 @@ function CategoryPage({ onSelectCategory }) {
 function SubcategoryPage({ category, onSelectSubcategory, onBack }) {
   const [subcategories, setSubcategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('subcategoryViewMode') || 'grid';
+    }
+    return 'grid';
+  });
+
+  const toggleView = (mode) => {
+    setViewMode(mode);
+    localStorage.setItem('subcategoryViewMode', mode);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -343,14 +354,38 @@ function SubcategoryPage({ category, onSelectSubcategory, onBack }) {
   }, [category.id]);
 
   return (
-    <div className="container mx-auto px-4 py-6">
-      <Button variant="ghost" onClick={onBack} className="mb-4">
-        <ChevronLeft className="w-4 h-4 mr-2" /> Back to Categories
-      </Button>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold">{category.name}</h2>
-        <p className="text-muted-foreground">Select a subcategory</p>
+    <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6">
+      {/* Header row */}
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2">
+            <ChevronLeft className="w-4 h-4 mr-1" /> Back
+          </Button>
+        </div>
+        {/* View toggle */}
+        <div className="flex items-center gap-1 bg-muted rounded-lg p-1">
+          <button
+            onClick={() => toggleView('grid')}
+            className={`p-1.5 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            aria-label="Grid view"
+          >
+            <LayoutGrid className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => toggleView('list')}
+            className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            aria-label="List view"
+          >
+            <List className="w-4 h-4" />
+          </button>
+        </div>
       </div>
+
+      <div className="mb-4">
+        <h2 className="text-xl sm:text-2xl font-bold">{category.name}</h2>
+        <p className="text-xs sm:text-sm text-muted-foreground">Select a subcategory</p>
+      </div>
+
       {loading ? (
         <div className="flex items-center justify-center py-20">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -359,18 +394,60 @@ function SubcategoryPage({ category, onSelectSubcategory, onBack }) {
         <Card className="p-8 text-center">
           <p className="text-muted-foreground">No subcategories available</p>
         </Card>
-      ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+      ) : viewMode === 'grid' ? (
+        /* ── GRID VIEW ── */
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
           {subcategories.map(sub => (
-            <Card key={sub.id} className="cursor-pointer hover:shadow-md hover:border-primary transition-all"
-              onClick={() => onSelectSubcategory(sub)}>
-              <CardContent className="p-4 text-center">
-                <div className="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-3">
-                  <Package className="w-6 h-6 text-primary" />
-                </div>
-                <h3 className="font-medium text-sm">{sub.name}</h3>
-              </CardContent>
-            </Card>
+            <div
+              key={sub.id}
+              className="cursor-pointer group"
+              onClick={() => onSelectSubcategory(sub)}
+            >
+              <div className="aspect-square rounded-xl overflow-hidden bg-muted shadow-sm group-hover:shadow-md transition-shadow mb-1.5">
+                {sub.image ? (
+                  <img
+                    src={sub.image}
+                    alt={sub.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-primary/10">
+                    <Package className="w-8 h-8 text-primary/50" />
+                  </div>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm font-medium text-center leading-tight line-clamp-2 px-0.5">
+                {sub.name}
+              </p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        /* ── LIST VIEW ── */
+        <div className="space-y-2">
+          {subcategories.map(sub => (
+            <div
+              key={sub.id}
+              className="flex items-center gap-3 p-2.5 sm:p-3 bg-white rounded-xl border cursor-pointer hover:border-primary/40 hover:shadow-sm transition-all active:bg-muted/50"
+              onClick={() => onSelectSubcategory(sub)}
+            >
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden flex-shrink-0 bg-muted">
+                {sub.image ? (
+                  <img src={sub.image} alt={sub.name} className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-primary/10">
+                    <Package className="w-6 h-6 text-primary/50" />
+                  </div>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-semibold text-sm sm:text-base">{sub.name}</h3>
+                {sub.description && (
+                  <p className="text-xs text-muted-foreground truncate">{sub.description}</p>
+                )}
+              </div>
+              <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+            </div>
           ))}
         </div>
       )}
