@@ -17,7 +17,7 @@ import {
   ShoppingCart, Package, User, MapPin, Plus, Trash2, LogOut,
   LayoutDashboard, Users, ShoppingBag, Grid, AlertCircle, Edit,
   Upload, Download, CheckCircle, XCircle, FileSpreadsheet, Settings,
-  EyeOff, RotateCcw
+  EyeOff, RotateCcw, Clock
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 
@@ -67,6 +67,10 @@ export default function AdminPage() {
   const [showSubcategoryModal, setShowSubcategoryModal] = useState(false);
   const [showProductModal, setShowProductModal] = useState(false);
   const [showOrderDetailModal, setShowOrderDetailModal] = useState(false);
+  const [showOrderHistoryModal, setShowOrderHistoryModal] = useState(false);
+  const [historyOrder, setHistoryOrder] = useState(null);
+  const [orderHistory, setOrderHistory] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
   const [editingSubcategory, setEditingSubcategory] = useState(null);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -211,6 +215,21 @@ export default function AdminPage() {
       setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status } : o));
       toast.success('Order updated');
     } catch { toast.error('Failed to update order'); }
+  };
+
+  const handleViewHistory = async (order, e) => {
+    e?.stopPropagation();
+    setHistoryOrder(order);
+    setShowOrderHistoryModal(true);
+    setLoadingHistory(true);
+    try {
+      const result = await api.get(`/orders/${order.id}/history`);
+      setOrderHistory(Array.isArray(result) ? result : []);
+    } catch {
+      toast.error('Failed to load history');
+      setOrderHistory([]);
+    }
+    setLoadingHistory(false);
   };
 
   const handleMakeAdmin = async (targetUser, makeAdmin) => {
@@ -844,6 +863,9 @@ export default function AdminPage() {
                           <p className="text-sm text-muted-foreground">{new Date(order.createdAt).toLocaleString('en-IN')}</p>
                         </div>
                         <div className="flex items-center gap-2">
+                          <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Status history" onClick={(e) => handleViewHistory(order, e)}>
+                            <Clock className="w-4 h-4 text-muted-foreground" />
+                          </Button>
                           <Select value={order.status} onValueChange={(v) => handleUpdateOrder(order.id, v)}>
                             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
                             <SelectContent>
@@ -1758,6 +1780,62 @@ export default function AdminPage() {
       </Dialog>
 
       {/* Add Admin Modal */}
+      {/* Order Status History Modal */}
+      <Dialog open={showOrderHistoryModal} onOpenChange={setShowOrderHistoryModal}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Clock className="w-4 h-4" /> Status History
+            </DialogTitle>
+            <DialogDescription>{historyOrder?.orderNumber}</DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-[60vh] overflow-y-auto space-y-2 py-2">
+            {loadingHistory ? (
+              <div className="flex justify-center py-8">
+                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary" />
+              </div>
+            ) : orderHistory.length === 0 ? (
+              <p className="text-center text-muted-foreground text-sm py-8">No history recorded</p>
+            ) : (
+              orderHistory.map((record) => (
+                <div key={record.id} className="flex gap-3 p-3 border rounded-lg">
+                  <div className="flex-shrink-0 mt-1.5">
+                    <div className={`w-2.5 h-2.5 rounded-full ${record.note ? 'bg-muted-foreground' : 'bg-primary'}`} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                      {record.note ? (
+                        <span className="text-sm font-medium text-muted-foreground">{record.note}</span>
+                      ) : (
+                        <>
+                          <Badge className={`text-xs ${getStatusColor(record.toStatus)}`}>{record.toStatus}</Badge>
+                          {record.fromStatus && record.fromStatus !== record.toStatus && (
+                            <span className="text-xs text-muted-foreground">from {record.fromStatus}</span>
+                          )}
+                          {record.toPaymentStatus && record.toPaymentStatus !== record.fromPaymentStatus && (
+                            <Badge variant="outline" className="text-xs">{record.toPaymentStatus} (payment)</Badge>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {new Date(record.updatedAt).toLocaleString('en-IN')}
+                      {record.updatedBy?.name && ` · ${record.updatedBy.name}`}
+                      {!record.updatedBy?.name && record.updatedBy?.phone && ` · ${record.updatedBy.phone}`}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowOrderHistoryModal(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={showAddAdminModal} onOpenChange={setShowAddAdminModal}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

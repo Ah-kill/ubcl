@@ -57,7 +57,8 @@ async function extractToken(request) {
       userId: user?.id || decodedToken.uid,
       phone: cleanPhone,
       isAdmin: user?.isAdmin === true,
-      uid: decodedToken.uid
+      uid: decodedToken.uid,
+      name: user?.name || null,
     };
   } catch (error) {
     console.error('[extractToken] Token verification failed:', error.message);
@@ -668,6 +669,20 @@ async function handleCreateOrder(req) {
 
   await orders.insertOne(order);
 
+  // Write initial history entry
+  const historyCol = await getCollection('order_status_history');
+  await historyCol.insertOne({
+    id: uuidv4(),
+    orderId: order.id,
+    fromStatus: null,
+    toStatus: 'pending',
+    fromPaymentStatus: null,
+    toPaymentStatus: 'pending',
+    updatedBy: { userId: data.userId, name: null, phone: null },
+    note: 'Order placed',
+    updatedAt: order.createdAt,
+  });
+
   // Clear cart after order
   if (data.userId) {
     await carts.updateOne(
@@ -684,15 +699,48 @@ async function handleCreateOrder(req) {
 async function handleUpdateOrderStatus(req, orderId) {
   const { status, paymentStatus } = await req.json();
   const orders = await getCollection('orders');
-  
+
+  const currentOrder = await orders.findOne({ id: orderId });
+  if (!currentOrder) return jsonResponse({ error: 'Order not found' }, 404);
+
+  const token = await extractToken(req);
+
   const updateData = { updatedAt: new Date().toISOString() };
   if (status) updateData.status = status;
   if (paymentStatus) updateData.paymentStatus = paymentStatus;
-  
+
   await orders.updateOne({ id: orderId }, { $set: updateData });
-  
+
+  // Only write history if something actually changed
+  const statusChanged = status && status !== currentOrder.status;
+  const paymentChanged = paymentStatus && paymentStatus !== currentOrder.paymentStatus;
+  if (statusChanged || paymentChanged) {
+    const historyCol = await getCollection('order_status_history');
+    await historyCol.insertOne({
+      id: uuidv4(),
+      orderId,
+      fromStatus: currentOrder.status,
+      toStatus: status || currentOrder.status,
+      fromPaymentStatus: currentOrder.paymentStatus || null,
+      toPaymentStatus: paymentStatus || currentOrder.paymentStatus || null,
+      updatedBy: {
+        userId: token?.userId || null,
+        name: token?.name || null,
+        phone: token?.phone || null,
+      },
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
   const order = await orders.findOne({ id: orderId });
   return jsonResponse(order);
+}
+
+async function handleGetOrderHistory(orderId) {
+  const historyCol = await getCollection('order_status_history');
+  const records = await historyCol.find({ orderId }).toArray();
+  records.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  return jsonResponse(records);
 }
 
 // ============ EXCEL EXPORT HANDLER ============
@@ -1228,6 +1276,11 @@ export async function GET(request, { params }) {
     }
     
     if (path[0] === 'orders') {
+      if (path[1] && path[2] === 'history') {
+        const authErr = await requireAdmin(request);
+        if (authErr) return authErr;
+        return handleGetOrderHistory(path[1]);
+      }
       if (path[1]) {
         return handleGetOrder(path[1]);
       }
