@@ -31,4 +31,5 @@ jobs:
           projectId: b2b-ordermate
           channelId: live
         env:
+          FIREBASE_CLI_EXPERIMENTS: webframeworks
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
