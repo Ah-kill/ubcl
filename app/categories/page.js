@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import {
   ShoppingCart, Package, User, MapPin, ChevronLeft, Plus, Minus,
   Trash2, LogOut, Settings, ShoppingBag, Grid, Menu, X,
-  CreditCard, CheckCircle, Eye, LayoutGrid, List, ChevronRight
+  CheckCircle, Eye, LayoutGrid, List, ChevronRight
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 import { calculateOrderPricing } from '@/lib/pricing-config';
@@ -662,10 +662,15 @@ function CheckoutPage({ onSuccess, onBack }) {
     setLoading(true);
     try {
       const order = await api.post('/orders', {
-        userId: user?.id, items: cart, customerDetails: form,
+        userId: user?.id,
+        items: cart,
+        name: form.name,
+        phone: form.phone,
+        address: form.address,
+        storeName: form.storeName,
         totalAmount: pricing?.total || cartTotal,
         transportMode: form.transportMode,
-        shippingZone: form.shippingZone
+        shippingZone: form.shippingZone,
       });
       if (order.id) {
         clearCart();
@@ -746,16 +751,6 @@ function CheckoutPage({ onSuccess, onBack }) {
                   </div>
                 )}
               </div>
-            </div>
-          </Card>
-          <Card className="p-6">
-            <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-              <CreditCard className="w-5 h-5" /> Payment
-            </h3>
-            <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-              <p className="text-sm text-yellow-800">
-                <strong>Demo Mode:</strong> Payment gateway integration is mocked. Click "Place Order" to simulate a successful payment.
-              </p>
             </div>
           </Card>
         </div>
@@ -1068,16 +1063,15 @@ function OrdersPage({ onBack }) {
                     <User className="w-4 h-4" /> Customer Details
                   </h4>
                   <div className="text-sm space-y-1">
-                    <p><span className="text-muted-foreground">Name:</span> {selectedOrder.customerDetails?.name || 'N/A'}</p>
-                    <p><span className="text-muted-foreground">Phone:</span> {selectedOrder.customerDetails?.phone || 'N/A'}</p>
-                    <p><span className="text-muted-foreground">Store:</span> {selectedOrder.customerDetails?.storeName || 'N/A'}</p>
+                    <p><span className="text-muted-foreground">Name:</span> {selectedOrder.customerName || 'N/A'}</p>
+                    <p><span className="text-muted-foreground">Phone:</span> {selectedOrder.customerPhone || 'N/A'}</p>
                   </div>
                 </div>
                 <div className="p-4 border rounded-lg">
                   <h4 className="font-semibold mb-2 flex items-center gap-2">
                     <MapPin className="w-4 h-4" /> Delivery Address
                   </h4>
-                  <p className="text-sm">{selectedOrder.customerDetails?.address || 'N/A'}</p>
+                  <p className="text-sm">{selectedOrder.deliveryAddress || 'N/A'}</p>
                 </div>
               </div>
             </div>

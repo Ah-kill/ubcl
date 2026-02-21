@@ -583,17 +583,23 @@ async function handleCreateOrder(req) {
   const configurations = await getCollection('configurations');
   const storeConfig = await configurations.findOne({ name: 'store-config' }) || DEFAULT_CONFIG;
 
-  // Calculate complete pricing breakdown
-  const pricingBreakdown = calculateOrderPricing(
-    data.items || [],
-    storeConfig,
-    {
-      shippingZone: data.shippingZone || storeConfig.shipping?.defaultZone,
-      couponCode: data.couponCode
-    }
-  );
-
-  console.log('[handleCreateOrder] Pricing breakdown:', JSON.stringify(pricingBreakdown, null, 2));
+  // Calculate complete pricing breakdown (wrapped to prevent 500 on bad data)
+  let pricingBreakdown;
+  try {
+    pricingBreakdown = calculateOrderPricing(
+      data.items || [],
+      storeConfig,
+      {
+        shippingZone: data.shippingZone || storeConfig.shipping?.defaultZone,
+        couponCode: data.couponCode
+      }
+    );
+  } catch (pricingErr) {
+    console.error('[handleCreateOrder] Pricing calculation failed:', pricingErr);
+    // Fallback: use raw total from client
+    const rawTotal = (data.items || []).reduce((s, i) => s + ((i.price || 0) * (i.quantity || 1)), 0);
+    pricingBreakdown = { items: (data.items || []).length, subtotal: rawTotal, discountedSubtotal: rawTotal, discount: { applied: false, amount: 0, label: 'Discount', type: null, value: 0 }, shipping: { fee: 0, zone: data.shippingZone || 'Standard', freeShippingApplied: false, discount: { applied: false, amount: 0, label: 'Shipping Discount', type: null, value: 0 }, finalFee: 0 }, tax: { applied: false, type: null, rate: 0, amount: 0, label: 'Tax' }, total: rawTotal, savings: { productDiscount: 0, shippingDiscount: 0, total: 0 }, itemDetails: [] };
+  }
 
   const orders = await getCollection('orders');
   const carts = await getCollection('carts');
@@ -604,17 +610,22 @@ async function handleCreateOrder(req) {
     orderNumber: `ORD-${Date.now()}`,
 
     // Customer details
-    customerName: data.customerName || data.name,
-    customerPhone: data.customerPhone || data.phone,
-    deliveryAddress: data.deliveryAddress || data.address,
+    customerName: data.customerName || data.name || '',
+    customerPhone: data.customerPhone || data.phone || '',
+    storeName: data.storeName || '',
+    deliveryAddress: data.deliveryAddress || data.address || '',
+
+    // Fulfillment details
+    transportMode: data.transportMode || 'standard',
+    shippingZone: data.shippingZone || storeConfig.shipping?.defaultZone || 'Regional',
 
     // Order items
     items: data.items,
 
-    // Complete pricing breakdown
+    // Complete pricing breakdown (discounts, shipping, tax all captured at order time)
     pricing: pricingBreakdown,
 
-    // Legacy fields for backward compatibility
+    // Legacy field for backward compatibility
     totalAmount: pricingBreakdown.total,
 
     // Order status
@@ -625,9 +636,8 @@ async function handleCreateOrder(req) {
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
 
-    // Additional data
     notes: data.notes || '',
-    couponCode: data.couponCode || null
+    couponCode: data.couponCode || null,
   };
 
   await orders.insertOne(order);
@@ -640,7 +650,7 @@ async function handleCreateOrder(req) {
     );
   }
 
-  console.log('[handleCreateOrder] Order created:', order.orderNumber);
+  console.log('[handleCreateOrder] Order created:', order.orderNumber, 'Total:', pricingBreakdown.total);
 
   return jsonResponse(order, 201);
 }

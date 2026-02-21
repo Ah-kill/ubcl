@@ -42,6 +42,11 @@ export default function AdminPage() {
   const [storeConfig, setStoreConfig] = useState(null);
   const [storeSaving, setStoreSaving] = useState(false);
 
+  // Per-item delete loading (tracks which id is being deleted)
+  const [deletingId, setDeletingId] = useState(null);
+  // Modal save loading (category / subcategory / product)
+  const [modalSaving, setModalSaving] = useState(false);
+
   // Excel import refs and state
   const catFileRef = useRef(null);
   const subFileRef = useRef(null);
@@ -139,11 +144,13 @@ export default function AdminPage() {
 
   const handleDelete = async (type, id) => {
     if (!confirm('Are you sure you want to delete this item?')) return;
+    setDeletingId(id);
     try {
       await api.delete(`/${type}/${id}`);
       toast.success('Deleted successfully');
       if (type === 'products') refreshProducts(); else refreshCatalog();
     } catch { toast.error('Failed to delete'); }
+    setDeletingId(null);
   };
 
   const handleUpdateOrder = async (orderId, status) => {
@@ -197,15 +204,17 @@ export default function AdminPage() {
   const saveCategory = async () => {
     if (!categoryForm.code?.trim()) { toast.error('Code is required'); return; }
     if (!categoryForm.name) { toast.error('Category name is required'); return; }
+    setModalSaving(true);
     try {
       const result = editingCategory
         ? await api.put(`/categories/${editingCategory.id}`, categoryForm)
         : await api.post('/categories', categoryForm);
-      if (result?.error) { toast.error(result.error); return; }
+      if (result?.error) { toast.error(result.error); setModalSaving(false); return; }
       toast.success(editingCategory ? 'Category updated' : 'Category created');
       setShowCategoryModal(false);
       refreshCatalog();
     } catch { toast.error('Failed to save category'); }
+    setModalSaving(false);
   };
 
   const openSubcategoryModal = (subcategory = null, categoryId = '') => {
@@ -217,15 +226,17 @@ export default function AdminPage() {
   const saveSubcategory = async () => {
     if (!subcategoryForm.code?.trim()) { toast.error('Code is required'); return; }
     if (!subcategoryForm.name || !subcategoryForm.categoryId) { toast.error('Name and category are required'); return; }
+    setModalSaving(true);
     try {
       const result = editingSubcategory
         ? await api.put(`/subcategories/${editingSubcategory.id}`, subcategoryForm)
         : await api.post('/subcategories', subcategoryForm);
-      if (result?.error) { toast.error(result.error); return; }
+      if (result?.error) { toast.error(result.error); setModalSaving(false); return; }
       toast.success(editingSubcategory ? 'Subcategory updated' : 'Subcategory created');
       setShowSubcategoryModal(false);
       refreshCatalog();
     } catch { toast.error('Failed to save subcategory'); }
+    setModalSaving(false);
   };
 
   const openProductModal = (product = null) => {
@@ -248,15 +259,17 @@ export default function AdminPage() {
     for (let i = 0; i < productForm.variants.length; i++) {
       if (!productForm.variants[i].code?.trim()) { toast.error(`Variant ${i + 1} code is required`); return; }
     }
+    setModalSaving(true);
     try {
       const result = editingProduct
         ? await api.put(`/products/${editingProduct.id}`, productForm)
         : await api.post('/products', productForm);
-      if (result?.error) { toast.error(result.error); return; }
+      if (result?.error) { toast.error(result.error); setModalSaving(false); return; }
       toast.success(editingProduct ? 'Product updated' : 'Product created');
       setShowProductModal(false);
       refreshProducts();
     } catch { toast.error('Failed to save product'); }
+    setModalSaving(false);
   };
 
   const handleExcelUpload = async (type, e) => {
@@ -335,25 +348,44 @@ export default function AdminPage() {
   };
 
   const saveStoreConfig = async () => {
-    // Validate configuration
-    if (storeConfig.discount.enabled) {
-      if (storeConfig.discount.type === 'percentage' && (storeConfig.discount.value < 0 || storeConfig.discount.value > 100)) {
-        toast.error('Discount percentage must be between 0-100');
-        return;
+    // Normalize all numeric fields (inputs store raw strings while typing)
+    const n = (val, fallback = 0) => { const p = parseFloat(val); return isNaN(p) ? fallback : p; };
+    const normalized = {
+      ...storeConfig,
+      shipping: {
+        ...storeConfig.shipping,
+        defaultFee: n(storeConfig.shipping.defaultFee),
+        freeShippingThreshold: n(storeConfig.shipping.freeShippingThreshold),
+        zones: storeConfig.shipping.zones.map(z => ({
+          ...z, fee: n(z.fee), minDays: Math.max(1, n(z.minDays, 1)), maxDays: Math.max(1, n(z.maxDays, 1)),
+        })),
+      },
+      discount: {
+        ...storeConfig.discount,
+        value: n(storeConfig.discount.value),
+        minOrderAmount: n(storeConfig.discount.minOrderAmount),
+        maxDiscountAmount: n(storeConfig.discount.maxDiscountAmount),
+      },
+      shippingDiscount: { ...storeConfig.shippingDiscount, value: n(storeConfig.shippingDiscount.value) },
+      tax: { ...storeConfig.tax, rate: n(storeConfig.tax.rate) },
+    };
+
+    // Validate
+    if (normalized.discount.enabled) {
+      if (normalized.discount.type === 'percentage' && (normalized.discount.value < 0 || normalized.discount.value > 100)) {
+        toast.error('Discount percentage must be between 0-100'); return;
       }
-      if (storeConfig.discount.type === 'fixed' && storeConfig.discount.value < 0) {
-        toast.error('Discount amount cannot be negative');
-        return;
+      if (normalized.discount.type === 'fixed' && normalized.discount.value < 0) {
+        toast.error('Discount amount cannot be negative'); return;
       }
     }
-    if (storeConfig.tax.enabled && (storeConfig.tax.rate < 0 || storeConfig.tax.rate > 100)) {
-      toast.error('Tax rate must be between 0-100');
-      return;
+    if (normalized.tax.enabled && (normalized.tax.rate < 0 || normalized.tax.rate > 100)) {
+      toast.error('Tax rate must be between 0-100'); return;
     }
 
     setStoreSaving(true);
     try {
-      const result = await api.put('/configurations/store-config', storeConfig);
+      const result = await api.put('/configurations/store-config', normalized);
       if (result.error) {
         toast.error(result.error);
         setStoreSaving(false);
@@ -542,7 +574,9 @@ export default function AdminPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <Button variant="ghost" size="icon" onClick={() => openCategoryModal(cat)}><Edit className="w-4 h-4" /></Button>
-                        <Button variant="ghost" size="icon" onClick={() => handleDelete('categories', cat.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDelete('categories', cat.id)} disabled={deletingId === cat.id}>
+                          {deletingId === cat.id ? <div className="w-4 h-4 border-2 border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-4 h-4 text-destructive" />}
+                        </Button>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap mt-3">
@@ -551,7 +585,9 @@ export default function AdminPage() {
                           {sub.name}
                           {sub.code && <span className="text-[9px] font-mono text-muted-foreground">({sub.code})</span>}
                           <button className="ml-1 hover:text-primary" onClick={() => openSubcategoryModal(sub)}><Edit className="w-3 h-3" /></button>
-                          <button className="hover:text-destructive" onClick={() => handleDelete('subcategories', sub.id)}>×</button>
+                          <button className="hover:text-destructive disabled:opacity-40" disabled={deletingId === sub.id} onClick={() => handleDelete('subcategories', sub.id)}>
+                            {deletingId === sub.id ? <span className="inline-block w-3 h-3 border border-destructive border-t-transparent rounded-full animate-spin align-middle" /> : '×'}
+                          </button>
                         </Badge>
                       ))}
                       <Button variant="outline" size="sm" className="h-6 text-xs" onClick={() => openSubcategoryModal(null, cat.id)}>
@@ -623,7 +659,9 @@ export default function AdminPage() {
                         <td className="py-3 px-2">
                           <div className="flex items-center gap-1">
                             <Button variant="ghost" size="icon" onClick={() => openProductModal(product)}><Edit className="w-4 h-4" /></Button>
-                            <Button variant="ghost" size="icon" onClick={() => handleDelete('products', product.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                            <Button variant="ghost" size="icon" onClick={() => handleDelete('products', product.id)} disabled={deletingId === product.id}>
+                              {deletingId === product.id ? <div className="w-4 h-4 border-2 border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-4 h-4 text-destructive" />}
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -747,7 +785,7 @@ export default function AdminPage() {
                                 min="0"
                                 value={storeConfig.shipping.defaultFee}
                                 onChange={(e) => setStoreConfig(prev => ({
-                                  ...prev, shipping: { ...prev.shipping, defaultFee: Number(e.target.value) || 0 }
+                                  ...prev, shipping: { ...prev.shipping, defaultFee: e.target.value }
                                 }))}
                               />
                             </div>
@@ -758,7 +796,7 @@ export default function AdminPage() {
                                 min="0"
                                 value={storeConfig.shipping.freeShippingThreshold}
                                 onChange={(e) => setStoreConfig(prev => ({
-                                  ...prev, shipping: { ...prev.shipping, freeShippingThreshold: Number(e.target.value) || 0 }
+                                  ...prev, shipping: { ...prev.shipping, freeShippingThreshold: e.target.value }
                                 }))}
                               />
                               <p className="text-xs text-muted-foreground">Set to 0 to disable free shipping</p>
@@ -786,7 +824,7 @@ export default function AdminPage() {
                                       value={zone.fee}
                                       onChange={(e) => {
                                         const newZones = [...storeConfig.shipping.zones];
-                                        newZones[idx].fee = Number(e.target.value) || 0;
+                                        newZones[idx].fee = e.target.value;
                                         setStoreConfig(prev => ({ ...prev, shipping: { ...prev.shipping, zones: newZones } }));
                                       }}
                                     />
@@ -800,7 +838,7 @@ export default function AdminPage() {
                                       value={zone.minDays}
                                       onChange={(e) => {
                                         const newZones = [...storeConfig.shipping.zones];
-                                        newZones[idx].minDays = Number(e.target.value) || 1;
+                                        newZones[idx].minDays = e.target.value;
                                         setStoreConfig(prev => ({ ...prev, shipping: { ...prev.shipping, zones: newZones } }));
                                       }}
                                     />
@@ -814,7 +852,7 @@ export default function AdminPage() {
                                       value={zone.maxDays}
                                       onChange={(e) => {
                                         const newZones = [...storeConfig.shipping.zones];
-                                        newZones[idx].maxDays = Number(e.target.value) || 1;
+                                        newZones[idx].maxDays = e.target.value;
                                         setStoreConfig(prev => ({ ...prev, shipping: { ...prev.shipping, zones: newZones } }));
                                       }}
                                     />
@@ -876,7 +914,7 @@ export default function AdminPage() {
                                 max={storeConfig.discount.type === 'percentage' ? 100 : undefined}
                                 value={storeConfig.discount.value}
                                 onChange={(e) => setStoreConfig(prev => ({
-                                  ...prev, discount: { ...prev.discount, value: Number(e.target.value) || 0 }
+                                  ...prev, discount: { ...prev.discount, value: e.target.value }
                                 }))}
                               />
                             </div>
@@ -900,7 +938,7 @@ export default function AdminPage() {
                                 min="0"
                                 value={storeConfig.discount.minOrderAmount}
                                 onChange={(e) => setStoreConfig(prev => ({
-                                  ...prev, discount: { ...prev.discount, minOrderAmount: Number(e.target.value) || 0 }
+                                  ...prev, discount: { ...prev.discount, minOrderAmount: e.target.value }
                                 }))}
                               />
                               <p className="text-xs text-muted-foreground">Apply only if order ≥ this amount</p>
@@ -912,7 +950,7 @@ export default function AdminPage() {
                                 min="0"
                                 value={storeConfig.discount.maxDiscountAmount}
                                 onChange={(e) => setStoreConfig(prev => ({
-                                  ...prev, discount: { ...prev.discount, maxDiscountAmount: Number(e.target.value) || 0 }
+                                  ...prev, discount: { ...prev.discount, maxDiscountAmount: e.target.value }
                                 }))}
                               />
                               <p className="text-xs text-muted-foreground">0 = unlimited</p>
@@ -971,7 +1009,7 @@ export default function AdminPage() {
                                 max={storeConfig.shippingDiscount.type === 'percentage' ? 100 : undefined}
                                 value={storeConfig.shippingDiscount.value}
                                 onChange={(e) => setStoreConfig(prev => ({
-                                  ...prev, shippingDiscount: { ...prev.shippingDiscount, value: Number(e.target.value) || 0 }
+                                  ...prev, shippingDiscount: { ...prev.shippingDiscount, value: e.target.value }
                                 }))}
                               />
                             </div>
@@ -1020,7 +1058,7 @@ export default function AdminPage() {
                               max="100"
                               value={storeConfig.tax.rate}
                               onChange={(e) => setStoreConfig(prev => ({
-                                ...prev, tax: { ...prev.tax, rate: Number(e.target.value) || 0 }
+                                ...prev, tax: { ...prev.tax, rate: e.target.value }
                               }))}
                             />
                             <p className="text-xs text-muted-foreground">E.g., 18 for 18% GST</p>
@@ -1170,8 +1208,8 @@ export default function AdminPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCategoryModal(false)}>Cancel</Button>
-            <Button onClick={saveCategory}>{editingCategory ? 'Update' : 'Create'}</Button>
+            <Button variant="outline" onClick={() => setShowCategoryModal(false)} disabled={modalSaving}>Cancel</Button>
+            <Button onClick={saveCategory} disabled={modalSaving}>{modalSaving ? 'Saving...' : (editingCategory ? 'Update' : 'Create')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1206,8 +1244,8 @@ export default function AdminPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowSubcategoryModal(false)}>Cancel</Button>
-            <Button onClick={saveSubcategory}>{editingSubcategory ? 'Update' : 'Create'}</Button>
+            <Button variant="outline" onClick={() => setShowSubcategoryModal(false)} disabled={modalSaving}>Cancel</Button>
+            <Button onClick={saveSubcategory} disabled={modalSaving}>{modalSaving ? 'Saving...' : (editingSubcategory ? 'Update' : 'Create')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1317,8 +1355,8 @@ export default function AdminPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowProductModal(false)}>Cancel</Button>
-            <Button onClick={saveProduct}>{editingProduct ? 'Update' : 'Create'}</Button>
+            <Button variant="outline" onClick={() => setShowProductModal(false)} disabled={modalSaving}>Cancel</Button>
+            <Button onClick={saveProduct} disabled={modalSaving}>{modalSaving ? 'Saving...' : (editingProduct ? 'Update' : 'Create')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1444,13 +1482,19 @@ export default function AdminPage() {
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="p-4 border rounded-lg">
                   <h4 className="font-semibold mb-2 flex items-center gap-2"><User className="w-4 h-4" /> Customer</h4>
-                  <p className="text-sm">{selectedOrderDetail.customerDetails?.name || 'N/A'}</p>
-                  <p className="text-sm text-muted-foreground">{selectedOrderDetail.customerDetails?.phone}</p>
-                  <p className="text-sm text-muted-foreground">{selectedOrderDetail.customerDetails?.storeName}</p>
+                  <p className="text-sm font-medium">{selectedOrderDetail.customerName || 'N/A'}</p>
+                  {selectedOrderDetail.customerPhone && <p className="text-sm text-muted-foreground">{selectedOrderDetail.customerPhone}</p>}
+                  {selectedOrderDetail.storeName && <p className="text-sm text-muted-foreground">{selectedOrderDetail.storeName}</p>}
+                  {selectedOrderDetail.transportMode && (
+                    <p className="text-xs text-muted-foreground mt-1 capitalize">Transport: {selectedOrderDetail.transportMode}</p>
+                  )}
                 </div>
                 <div className="p-4 border rounded-lg">
                   <h4 className="font-semibold mb-2 flex items-center gap-2"><MapPin className="w-4 h-4" /> Delivery</h4>
-                  <p className="text-sm">{selectedOrderDetail.customerDetails?.address || 'N/A'}</p>
+                  <p className="text-sm">{selectedOrderDetail.deliveryAddress || 'N/A'}</p>
+                  {selectedOrderDetail.shippingZone && (
+                    <p className="text-xs text-muted-foreground mt-1">Zone: {selectedOrderDetail.shippingZone}</p>
+                  )}
                 </div>
               </div>
             </div>
