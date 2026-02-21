@@ -265,9 +265,10 @@ async function handleMakeAdmin(req, userId) {
 }
 
 // ============ CATEGORY HANDLERS ============
-async function handleGetCategories() {
+async function handleGetCategories(all = false) {
   const categories = await getCollection('categories');
-  const result = await categories.find({ isActive: true }).toArray();
+  const filter = all ? {} : { isActive: true };
+  const result = await categories.find(filter).toArray();
   return jsonResponse(result);
 }
 
@@ -314,6 +315,21 @@ async function handleUpdateCategory(req, categoryId) {
     { $set: { ...data, updatedAt: new Date().toISOString() } }
   );
 
+  // Cascade isActive changes to all subcategories and their products
+  if (data.isActive !== undefined) {
+    const subcategories = await getCollection('subcategories');
+    const products = await getCollection('products');
+    const now = new Date().toISOString();
+    const subs = await subcategories.find({ categoryId }).toArray();
+    for (const sub of subs) {
+      await subcategories.updateOne({ id: sub.id }, { $set: { isActive: data.isActive, updatedAt: now } });
+      const prods = await products.find({ subcategoryId: sub.id }).toArray();
+      for (const prod of prods) {
+        await products.updateOne({ id: prod.id }, { $set: { isActive: data.isActive, updatedAt: now } });
+      }
+    }
+  }
+
   const category = await categories.findOne({ id: categoryId });
   return jsonResponse(category);
 }
@@ -323,27 +339,23 @@ async function handleDeleteCategory(categoryId) {
   const subcategories = await getCollection('subcategories');
   const products = await getCollection('products');
 
-  // Cascade: deactivate all subcategories under this category
-  const subs = await subcategories.find({ categoryId, isActive: true }).toArray();
-  const now = new Date().toISOString();
+  // Cascade: hard-delete all products under each subcategory, then subcategories, then category
+  const subs = await subcategories.find({ categoryId }).toArray();
   for (const sub of subs) {
-    // Cascade: deactivate all products under each subcategory
-    const prods = await products.find({ subcategoryId: sub.id, isActive: true }).toArray();
-    for (const prod of prods) {
-      await products.updateOne({ id: prod.id }, { $set: { isActive: false, updatedAt: now } });
-    }
-    await subcategories.updateOne({ id: sub.id }, { $set: { isActive: false, updatedAt: now } });
+    await products.deleteMany({ subcategoryId: sub.id });
   }
-
-  await categories.updateOne({ id: categoryId }, { $set: { isActive: false, updatedAt: now } });
+  await subcategories.deleteMany({ categoryId });
+  await categories.deleteMany({ id: categoryId });
   return jsonResponse({ success: true });
 }
 
 // ============ SUBCATEGORY HANDLERS ============
-async function handleGetSubcategories(categoryId) {
+async function handleGetSubcategories(categoryId, all = false) {
   const subcategories = await getCollection('subcategories');
-  const query = categoryId ? { categoryId, isActive: true } : { isActive: true };
-  const result = await subcategories.find(query).toArray();
+  const filter = categoryId
+    ? (all ? { categoryId } : { categoryId, isActive: true })
+    : (all ? {} : { isActive: true });
+  const result = await subcategories.find(filter).toArray();
   return jsonResponse(result);
 }
 
@@ -403,6 +415,16 @@ async function handleUpdateSubcategory(req, subcategoryId) {
     { $set: { ...data, updatedAt: new Date().toISOString() } }
   );
 
+  // Cascade isActive changes to all products under this subcategory
+  if (data.isActive !== undefined) {
+    const products = await getCollection('products');
+    const now = new Date().toISOString();
+    const prods = await products.find({ subcategoryId }).toArray();
+    for (const prod of prods) {
+      await products.updateOne({ id: prod.id }, { $set: { isActive: data.isActive, updatedAt: now } });
+    }
+  }
+
   const subcategory = await subcategories.findOne({ id: subcategoryId });
   return jsonResponse(subcategory);
 }
@@ -411,22 +433,19 @@ async function handleDeleteSubcategory(subcategoryId) {
   const subcategories = await getCollection('subcategories');
   const products = await getCollection('products');
 
-  // Cascade: deactivate all products under this subcategory
-  const now = new Date().toISOString();
-  const prods = await products.find({ subcategoryId: subcategoryId, isActive: true }).toArray();
-  for (const prod of prods) {
-    await products.updateOne({ id: prod.id }, { $set: { isActive: false, updatedAt: now } });
-  }
-
-  await subcategories.updateOne({ id: subcategoryId }, { $set: { isActive: false, updatedAt: now } });
+  // Cascade: hard-delete all products under this subcategory, then delete subcategory
+  await products.deleteMany({ subcategoryId });
+  await subcategories.deleteMany({ id: subcategoryId });
   return jsonResponse({ success: true });
 }
 
 // ============ PRODUCT HANDLERS ============
-async function handleGetProducts(subcategoryId) {
+async function handleGetProducts(subcategoryId, all = false) {
   const products = await getCollection('products');
-  const query = subcategoryId ? { subcategoryId, isActive: true } : { isActive: true };
-  const result = await products.find(query).toArray();
+  const filter = subcategoryId
+    ? (all ? { subcategoryId } : { subcategoryId, isActive: true })
+    : (all ? {} : { isActive: true });
+  const result = await products.find(filter).toArray();
   return jsonResponse(result);
 }
 
@@ -520,7 +539,7 @@ async function handleUpdateProduct(req, productId) {
 
 async function handleDeleteProduct(productId) {
   const products = await getCollection('products');
-  await products.updateOne({ id: productId }, { $set: { isActive: false } });
+  await products.deleteMany({ id: productId });
   return jsonResponse({ success: true });
 }
 
@@ -562,8 +581,15 @@ async function handleClearCart(userId) {
 // ============ ORDER HANDLERS ============
 async function handleGetOrders(userId, isAdmin) {
   const orders = await getCollection('orders');
-  const query = isAdmin ? {} : { userId };
-  const result = await orders.find(query).sort({ createdAt: -1 }).toArray();
+  let result;
+  if (isAdmin) {
+    // Admin: no where clause → single-field sort works without composite index
+    result = await orders.find({}).sort({ createdAt: -1 }).toArray();
+  } else {
+    // User: where(userId) + orderBy would need a composite index; sort client-side instead
+    result = await orders.find({ userId }).toArray();
+    result.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }
   return jsonResponse(result);
 }
 
@@ -1180,20 +1206,20 @@ export async function GET(request, { params }) {
         const category = await categories.findOne({ id: path[1] });
         return jsonResponse(category);
       }
-      return handleGetCategories();
+      return handleGetCategories(searchParams.get('all') === 'true');
     }
-    
+
     if (path[0] === 'subcategories') {
       const categoryId = searchParams.get('categoryId');
-      return handleGetSubcategories(categoryId);
+      return handleGetSubcategories(categoryId, searchParams.get('all') === 'true');
     }
-    
+
     if (path[0] === 'products') {
       if (path[1]) {
         return handleGetProduct(path[1]);
       }
       const subcategoryId = searchParams.get('subcategoryId');
-      return handleGetProducts(subcategoryId);
+      return handleGetProducts(subcategoryId, searchParams.get('all') === 'true');
     }
     
     if (path[0] === 'cart') {

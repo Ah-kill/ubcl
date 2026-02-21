@@ -16,7 +16,8 @@ import { toast } from 'sonner';
 import {
   ShoppingCart, Package, User, MapPin, Plus, Trash2, LogOut,
   LayoutDashboard, Users, ShoppingBag, Grid, AlertCircle, Edit,
-  Upload, Download, CheckCircle, XCircle, FileSpreadsheet, Settings
+  Upload, Download, CheckCircle, XCircle, FileSpreadsheet, Settings,
+  EyeOff, RotateCcw
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 
@@ -41,8 +42,10 @@ export default function AdminPage() {
   const [storeConfig, setStoreConfig] = useState(null);
   const [storeSaving, setStoreSaving] = useState(false);
 
-  // Per-item delete loading (tracks which id is being deleted)
+  // Per-item action loading states
   const [deletingId, setDeletingId] = useState(null);
+  const [archivingId, setArchivingId] = useState(null);
+  const [restoringId, setRestoringId] = useState(null);
   // Modal save loading (category / subcategory / product)
   const [modalSaving, setModalSaving] = useState(false);
 
@@ -93,9 +96,9 @@ export default function AdminPage() {
     try {
       const [statsData, catsData, subcatsData, prodsData, ordersData, usersData, bannerData, storeData] = await Promise.all([
         api.get('/admin/stats'),
-        api.get('/categories'),
-        api.get('/subcategories'),
-        api.get('/products'),
+        api.get('/categories?all=true'),
+        api.get('/subcategories?all=true'),
+        api.get('/products?all=true'),
         api.get('/orders?admin=true'),
         api.get('/users'),
         api.get('/configurations/promotionBanner'),
@@ -117,7 +120,7 @@ export default function AdminPage() {
 
   const refreshCatalog = async () => {
     const [catsData, subcatsData, statsData] = await Promise.all([
-      api.get('/categories'), api.get('/subcategories'), api.get('/admin/stats')
+      api.get('/categories?all=true'), api.get('/subcategories?all=true'), api.get('/admin/stats')
     ]);
     setCategories(Array.isArray(catsData) ? catsData : []);
     setSubcategories(Array.isArray(subcatsData) ? subcatsData : []);
@@ -125,7 +128,7 @@ export default function AdminPage() {
   };
 
   const refreshProducts = async () => {
-    const [prodsData, statsData] = await Promise.all([api.get('/products'), api.get('/admin/stats')]);
+    const [prodsData, statsData] = await Promise.all([api.get('/products?all=true'), api.get('/admin/stats')]);
     setProducts(Array.isArray(prodsData) ? prodsData : []);
     setStats(statsData);
   };
@@ -136,18 +139,65 @@ export default function AdminPage() {
     setUsers(Array.isArray(usersData) ? usersData : []);
   };
 
-  const handleDelete = async (type, id) => {
-    if (!confirm('Are you sure you want to delete this item?')) return;
+  // Archive: soft-disable with cascade (item hidden from shop, restorable)
+  const handleArchive = async (type, id) => {
+    setArchivingId(id);
+    try {
+      await api.put(`/${type}/${id}`, { isActive: false });
+      toast.success('Archived — hidden from shop');
+      if (type === 'categories') {
+        const catSubIds = subcategories.filter(s => s.categoryId === id).map(s => s.id);
+        setCategories(prev => prev.map(c => c.id === id ? { ...c, isActive: false } : c));
+        setSubcategories(prev => prev.map(s => s.categoryId === id ? { ...s, isActive: false } : s));
+        setProducts(prev => prev.map(p => catSubIds.includes(p.subcategoryId) ? { ...p, isActive: false } : p));
+      } else if (type === 'subcategories') {
+        setSubcategories(prev => prev.map(s => s.id === id ? { ...s, isActive: false } : s));
+        setProducts(prev => prev.map(p => p.subcategoryId === id ? { ...p, isActive: false } : p));
+      } else if (type === 'products') {
+        setProducts(prev => prev.map(p => p.id === id ? { ...p, isActive: false } : p));
+      }
+    } catch { toast.error('Failed to archive'); }
+    setArchivingId(null);
+  };
+
+  // Restore: re-enable with cascade
+  const handleRestore = async (type, id) => {
+    setRestoringId(id);
+    try {
+      await api.put(`/${type}/${id}`, { isActive: true });
+      toast.success('Restored successfully');
+      if (type === 'categories') {
+        const catSubIds = subcategories.filter(s => s.categoryId === id).map(s => s.id);
+        setCategories(prev => prev.map(c => c.id === id ? { ...c, isActive: true } : c));
+        setSubcategories(prev => prev.map(s => s.categoryId === id ? { ...s, isActive: true } : s));
+        setProducts(prev => prev.map(p => catSubIds.includes(p.subcategoryId) ? { ...p, isActive: true } : p));
+      } else if (type === 'subcategories') {
+        setSubcategories(prev => prev.map(s => s.id === id ? { ...s, isActive: true } : s));
+        setProducts(prev => prev.map(p => p.subcategoryId === id ? { ...p, isActive: true } : p));
+      } else if (type === 'products') {
+        setProducts(prev => prev.map(p => p.id === id ? { ...p, isActive: true } : p));
+      }
+    } catch { toast.error('Failed to restore'); }
+    setRestoringId(null);
+  };
+
+  // Hard delete: permanent, with cascade — cannot be undone
+  const handleHardDelete = async (type, id) => {
+    const label = type === 'categories' ? 'category AND all its subcategories and products'
+      : type === 'subcategories' ? 'subcategory AND all its products' : 'product';
+    if (!confirm(`PERMANENTLY DELETE this ${label}?\n\nThis cannot be undone!`)) return;
     setDeletingId(id);
     try {
       await api.delete(`/${type}/${id}`);
-      toast.success('Deleted successfully');
-      // Update local state immediately so UI reflects change without reload
+      toast.success('Permanently deleted');
       if (type === 'categories') {
+        const catSubIds = subcategories.filter(s => s.categoryId === id).map(s => s.id);
         setCategories(prev => prev.filter(c => c.id !== id));
         setSubcategories(prev => prev.filter(s => s.categoryId !== id));
+        setProducts(prev => prev.filter(p => !catSubIds.includes(p.subcategoryId)));
       } else if (type === 'subcategories') {
         setSubcategories(prev => prev.filter(s => s.id !== id));
+        setProducts(prev => prev.filter(p => p.subcategoryId !== id));
       } else if (type === 'products') {
         setProducts(prev => prev.filter(p => p.id !== id));
       }
@@ -560,8 +610,9 @@ export default function AdminPage() {
                 onChange={(e) => handleExcelUpload('categories', e)} />
               <input type="file" ref={subFileRef} accept=".xlsx,.xls,.csv" className="hidden"
                 onChange={(e) => handleExcelUpload('subcategories', e)} />
+              {/* Active categories */}
               <div className="space-y-4">
-                {categories.map(cat => (
+                {categories.filter(c => c.isActive !== false).map(cat => (
                   <div key={cat.id} className="border rounded-lg p-4">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
@@ -574,21 +625,24 @@ export default function AdminPage() {
                           <p className="text-sm text-muted-foreground">{cat.description}</p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Button variant="ghost" size="icon" onClick={() => openCategoryModal(cat)}><Edit className="w-4 h-4" /></Button>
-                        <Button variant="ghost" size="icon" onClick={() => handleDelete('categories', cat.id)} disabled={deletingId === cat.id}>
+                      <div className="flex items-center gap-1">
+                        <Button variant="ghost" size="icon" title="Edit" onClick={() => openCategoryModal(cat)}><Edit className="w-4 h-4" /></Button>
+                        <Button variant="ghost" size="icon" title="Archive" onClick={() => handleArchive('categories', cat.id)} disabled={archivingId === cat.id}>
+                          {archivingId === cat.id ? <div className="w-4 h-4 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin" /> : <EyeOff className="w-4 h-4 text-muted-foreground" />}
+                        </Button>
+                        <Button variant="ghost" size="icon" title="Permanently delete" onClick={() => handleHardDelete('categories', cat.id)} disabled={deletingId === cat.id}>
                           {deletingId === cat.id ? <div className="w-4 h-4 border-2 border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-4 h-4 text-destructive" />}
                         </Button>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap mt-3">
-                      {subcategories.filter(s => s.categoryId === cat.id).map(sub => (
+                      {subcategories.filter(s => s.categoryId === cat.id && s.isActive !== false).map(sub => (
                         <Badge key={sub.id} variant="secondary" className="flex items-center gap-1">
                           {sub.name}
                           {sub.code && <span className="text-[9px] font-mono text-muted-foreground">({sub.code})</span>}
                           <button className="ml-1 hover:text-primary" onClick={() => openSubcategoryModal(sub)}><Edit className="w-3 h-3" /></button>
-                          <button className="hover:text-destructive disabled:opacity-40" disabled={deletingId === sub.id} onClick={() => handleDelete('subcategories', sub.id)}>
-                            {deletingId === sub.id ? <span className="inline-block w-3 h-3 border border-destructive border-t-transparent rounded-full animate-spin align-middle" /> : '×'}
+                          <button className="hover:text-muted-foreground disabled:opacity-40" disabled={archivingId === sub.id} onClick={() => handleArchive('subcategories', sub.id)} title="Archive">
+                            {archivingId === sub.id ? <span className="inline-block w-3 h-3 border border-muted-foreground border-t-transparent rounded-full animate-spin align-middle" /> : '×'}
                           </button>
                         </Badge>
                       ))}
@@ -599,6 +653,61 @@ export default function AdminPage() {
                   </div>
                 ))}
               </div>
+
+              {/* Archived items section */}
+              {(categories.some(c => c.isActive === false) || subcategories.some(s => s.isActive === false && categories.find(c => c.id === s.categoryId)?.isActive !== false)) && (
+                <div className="mt-6 border-t pt-4">
+                  <p className="text-sm font-medium text-muted-foreground flex items-center gap-2 mb-3">
+                    <EyeOff className="w-4 h-4" />
+                    Archived
+                    <Badge variant="secondary" className="text-xs">
+                      {categories.filter(c => c.isActive === false).length + subcategories.filter(s => s.isActive === false && categories.find(c => c.id === s.categoryId)?.isActive !== false).length}
+                    </Badge>
+                  </p>
+                  <div className="space-y-2">
+                    {categories.filter(c => c.isActive === false).map(cat => (
+                      <div key={cat.id} className="flex items-center justify-between p-3 border rounded-lg bg-muted/30 opacity-70">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <img src={cat.image || 'https://via.placeholder.com/32'} alt={cat.name} className="w-8 h-8 rounded object-cover grayscale flex-shrink-0" />
+                          <div className="min-w-0">
+                            <span className="text-sm font-medium text-muted-foreground truncate">{cat.name}</span>
+                            {cat.code && <Badge variant="outline" className="ml-1 text-[10px] font-mono">{cat.code}</Badge>}
+                            <Badge variant="secondary" className="ml-1 text-[10px]">Category</Badge>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 flex-shrink-0 ml-2">
+                          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => handleRestore('categories', cat.id)} disabled={restoringId === cat.id}>
+                            {restoringId === cat.id ? <span className="inline-block w-3 h-3 border border-primary border-t-transparent rounded-full animate-spin mr-1" /> : <RotateCcw className="w-3 h-3 mr-1" />}
+                            Restore
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleHardDelete('categories', cat.id)} disabled={deletingId === cat.id}>
+                            {deletingId === cat.id ? <span className="inline-block w-3 h-3 border border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-3 h-3 text-destructive" />}
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                    {subcategories.filter(s => s.isActive === false && categories.find(c => c.id === s.categoryId)?.isActive !== false).map(sub => (
+                      <div key={sub.id} className="flex items-center justify-between p-3 border rounded-lg bg-muted/30 opacity-70">
+                        <div className="min-w-0">
+                          <span className="text-sm font-medium text-muted-foreground">{sub.name}</span>
+                          {sub.code && <Badge variant="outline" className="ml-1 text-[10px] font-mono">{sub.code}</Badge>}
+                          <Badge variant="secondary" className="ml-1 text-[10px]">Subcategory</Badge>
+                          <span className="text-xs text-muted-foreground ml-1">in {categories.find(c => c.id === sub.categoryId)?.name}</span>
+                        </div>
+                        <div className="flex items-center gap-1 flex-shrink-0 ml-2">
+                          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => handleRestore('subcategories', sub.id)} disabled={restoringId === sub.id}>
+                            {restoringId === sub.id ? <span className="inline-block w-3 h-3 border border-primary border-t-transparent rounded-full animate-spin mr-1" /> : <RotateCcw className="w-3 h-3 mr-1" />}
+                            Restore
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleHardDelete('subcategories', sub.id)} disabled={deletingId === sub.id}>
+                            {deletingId === sub.id ? <span className="inline-block w-3 h-3 border border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-3 h-3 text-destructive" />}
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </Card>
           </TabsContent>
 
@@ -606,7 +715,7 @@ export default function AdminPage() {
           <TabsContent value="products">
             <Card className="p-4 sm:p-6 overflow-hidden">
               <div className="flex items-center justify-between gap-2 mb-4">
-                <h3 className="font-semibold shrink-0">Products ({products.length})</h3>
+                <h3 className="font-semibold shrink-0">Products ({products.filter(p => p.isActive !== false).length})</h3>
                 <div className="flex items-center gap-1 sm:gap-1.5">
                   <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadExport('products')} title="Download Products Excel">
                     <Download className="w-4 h-4" />
@@ -635,7 +744,7 @@ export default function AdminPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {products.map(product => (
+                    {products.filter(p => p.isActive !== false).map(product => (
                       <tr key={product.id} className="border-b hover:bg-muted/50">
                         <td className="py-3 px-2">
                           <div className="flex items-center gap-3">
@@ -660,8 +769,11 @@ export default function AdminPage() {
                         </td>
                         <td className="py-3 px-2">
                           <div className="flex items-center gap-1">
-                            <Button variant="ghost" size="icon" onClick={() => openProductModal(product)}><Edit className="w-4 h-4" /></Button>
-                            <Button variant="ghost" size="icon" onClick={() => handleDelete('products', product.id)} disabled={deletingId === product.id}>
+                            <Button variant="ghost" size="icon" title="Edit" onClick={() => openProductModal(product)}><Edit className="w-4 h-4" /></Button>
+                            <Button variant="ghost" size="icon" title="Archive" onClick={() => handleArchive('products', product.id)} disabled={archivingId === product.id}>
+                              {archivingId === product.id ? <div className="w-4 h-4 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin" /> : <EyeOff className="w-4 h-4 text-muted-foreground" />}
+                            </Button>
+                            <Button variant="ghost" size="icon" title="Permanently delete" onClick={() => handleHardDelete('products', product.id)} disabled={deletingId === product.id}>
                               {deletingId === product.id ? <div className="w-4 h-4 border-2 border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-4 h-4 text-destructive" />}
                             </Button>
                           </div>
@@ -671,6 +783,48 @@ export default function AdminPage() {
                   </tbody>
                 </table>
               </div>
+
+              {/* Archived products section */}
+              {products.some(p => p.isActive === false) && (
+                <div className="mt-6 border-t pt-4">
+                  <p className="text-sm font-medium text-muted-foreground flex items-center gap-2 mb-3">
+                    <EyeOff className="w-4 h-4" />
+                    Archived Products
+                    <Badge variant="secondary" className="text-xs">{products.filter(p => p.isActive === false).length}</Badge>
+                  </p>
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <tbody>
+                        {products.filter(p => p.isActive === false).map(product => (
+                          <tr key={product.id} className="border-b last:border-0 opacity-60 hover:opacity-80">
+                            <td className="py-2 px-2">
+                              <div className="flex items-center gap-2">
+                                <img src={product.image || 'https://via.placeholder.com/32'} alt={product.name} className="w-8 h-8 rounded object-cover grayscale flex-shrink-0" />
+                                <div>
+                                  <span className="text-sm font-medium text-muted-foreground">{product.name}</span>
+                                  {product.code && <span className="ml-1 text-[10px] font-mono text-muted-foreground bg-muted px-1 rounded">{product.code}</span>}
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-2 px-2 text-sm text-muted-foreground">{subcategories.find(s => s.id === product.subcategoryId)?.name || 'N/A'}</td>
+                            <td className="py-2 px-2">
+                              <div className="flex items-center gap-1">
+                                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => handleRestore('products', product.id)} disabled={restoringId === product.id}>
+                                  {restoringId === product.id ? <span className="inline-block w-3 h-3 border border-primary border-t-transparent rounded-full animate-spin mr-1" /> : <RotateCcw className="w-3 h-3 mr-1" />}
+                                  Restore
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleHardDelete('products', product.id)} disabled={deletingId === product.id}>
+                                  {deletingId === product.id ? <span className="inline-block w-3 h-3 border border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-3 h-3 text-destructive" />}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </Card>
           </TabsContent>
 
@@ -1240,7 +1394,7 @@ export default function AdminPage() {
               <Select value={subcategoryForm.categoryId} onValueChange={(v) => setSubcategoryForm(prev => ({ ...prev, categoryId: v }))}>
                 <SelectTrigger><SelectValue placeholder="Select category" /></SelectTrigger>
                 <SelectContent>
-                  {categories.map(cat => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}
+                  {categories.filter(c => c.isActive !== false).map(cat => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -1275,7 +1429,7 @@ export default function AdminPage() {
                 <Select value={productForm.subcategoryId} onValueChange={(v) => setProductForm(prev => ({ ...prev, subcategoryId: v }))}>
                   <SelectTrigger><SelectValue placeholder="Select subcategory" /></SelectTrigger>
                   <SelectContent>
-                    {subcategories.map(sub => <SelectItem key={sub.id} value={sub.id}>{sub.name}</SelectItem>)}
+                    {subcategories.filter(s => s.isActive !== false).map(sub => <SelectItem key={sub.id} value={sub.id}>{sub.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
