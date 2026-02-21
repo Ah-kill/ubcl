@@ -3,13 +3,9 @@ const nextConfig = {
   images: {
     unoptimized: true
   },
-  serverExternalPackages: ['firebase-admin'],
   webpack: (config, { isServer }) => {
     if (isServer) {
-      // Ensure ALL firebase-admin sub-paths are treated as external (not bundled).
-      // serverExternalPackages only matches exact package names, so firebase-admin/app
-      // and firebase-admin/auth would still get bundled into separate module registries,
-      // causing "The default Firebase app does not exist" errors.
+      // Handle firebase-admin and its dependencies for Cloud Functions
       const existingExternals = Array.isArray(config.externals)
         ? config.externals
         : config.externals
@@ -19,9 +15,11 @@ const nextConfig = {
       config.externals = [
         ...existingExternals,
         ({ request }, callback) => {
+          // Externalize firebase-admin and all its sub-paths
           if (request && /^firebase-admin(\/.*)?$/.test(request)) {
             return callback(null, `commonjs ${request}`);
           }
+          // Let Next.js bundle @opentelemetry/api and other dependencies normally
           callback();
         }
       ];

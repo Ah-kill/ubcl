@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { useApp, api } from '@/app/providers';
-import { auth, RecaptchaVerifier, signInWithPhoneNumber } from '@/lib/firebase';
+import { auth } from '@/lib/firebase';
+import { RecaptchaVerifier, signInWithPhoneNumber } from 'firebase/auth';
 
 const OTP_TIMEOUT = 60; // seconds
 
@@ -20,9 +21,11 @@ export default function LoginPage() {
   const [step, setStep] = useState('phone'); // phone | otp
   const [loading, setLoading] = useState(false);
   const [timer, setTimer] = useState(0);
-  const confirmationResultRef = useRef(null);
+
+  // Firebase reCAPTCHA and confirmation
   const recaptchaVerifierRef = useRef(null);
-  const timerRef = useRef(null);
+  const confirmationResultRef = useRef(null);
+  const recaptchaContainerRef = useRef(null);
 
   // Redirect already-logged-in users
   useEffect(() => {
@@ -33,103 +36,180 @@ export default function LoginPage() {
 
   // Countdown timer
   useEffect(() => {
-    if (timer > 0) {
-      timerRef.current = setTimeout(() => setTimer(t => t - 1), 1000);
-      return () => clearTimeout(timerRef.current);
-    }
+    if (timer <= 0) return;
+    const id = setTimeout(() => setTimer(t => t - 1), 1000);
+    return () => clearTimeout(id);
   }, [timer]);
 
   const startTimer = useCallback(() => {
     setTimer(OTP_TIMEOUT);
   }, []);
 
-  // Fully destroy the reCAPTCHA verifier and replace the container element.
-  // Clearing innerHTML is NOT enough — grecaptcha tracks elements by reference
-  // and will throw "already rendered" on the same node even after innerHTML reset.
-  // Replacing with a fresh element gives grecaptcha a node it has never seen.
-  const resetRecaptcha = useCallback(() => {
+  // Cleanup reCAPTCHA verifier
+  const cleanupRecaptcha = useCallback(() => {
     if (recaptchaVerifierRef.current) {
-      try { recaptchaVerifierRef.current.clear(); } catch {}
+      try {
+        recaptchaVerifierRef.current.clear();
+      } catch (error) {
+        // Ignore cleanup errors
+      }
       recaptchaVerifierRef.current = null;
     }
-    const old = document.getElementById('recaptcha-container');
-    if (old && old.parentNode) {
-      const fresh = document.createElement('div');
-      fresh.id = 'recaptcha-container';
-      old.parentNode.replaceChild(fresh, old);
-    }
   }, []);
+
+  // Initialize reCAPTCHA verifier (only when needed)
+  const initializeRecaptcha = useCallback(() => {
+    if (recaptchaVerifierRef.current) {
+      return recaptchaVerifierRef.current;
+    }
+
+    if (typeof window === 'undefined' || !recaptchaContainerRef.current) {
+      return null;
+    }
+
+    try {
+      recaptchaVerifierRef.current = new RecaptchaVerifier(auth, recaptchaContainerRef.current, {
+        size: 'invisible',
+        callback: () => {
+          // reCAPTCHA solved
+        },
+        'expired-callback': () => {
+          toast.error('reCAPTCHA expired. Please try again.');
+          cleanupRecaptcha();
+        }
+      });
+      return recaptchaVerifierRef.current;
+    } catch (error) {
+      console.error('reCAPTCHA init error:', error);
+      return null;
+    }
+  }, [cleanupRecaptcha]);
+
+  // Reset reCAPTCHA (for resend OTP or change number)
+  const resetRecaptcha = useCallback(() => {
+    cleanupRecaptcha();
+    // Will be reinitialized on next sendOTP call
+  }, [cleanupRecaptcha]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      cleanupRecaptcha();
+    };
+  }, [cleanupRecaptcha]);
 
   const sendOTP = async () => {
     if (phone.length < 10) {
       toast.error('Please enter a valid phone number');
       return;
     }
+
     setLoading(true);
     try {
-      resetRecaptcha();
+      // Initialize or get existing recaptcha verifier
+      const appVerifier = initializeRecaptcha();
 
-      const verifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
-        size: 'invisible',
-      });
-      recaptchaVerifierRef.current = verifier;
+      if (!appVerifier) {
+        throw new Error('Failed to initialize reCAPTCHA');
+      }
 
-      const fullPhone = '+91' + phone;
-      const result = await signInWithPhoneNumber(auth, fullPhone, verifier);
-      confirmationResultRef.current = result;
+      const phoneNumber = `+91${phone}`;
+
+      // Send OTP via Firebase
+      const confirmationResult = await signInWithPhoneNumber(auth, phoneNumber, appVerifier);
+      confirmationResultRef.current = confirmationResult;
+
       toast.success('OTP sent to +91 ' + phone);
       setStep('otp');
       setOtp('');
       startTimer();
     } catch (error) {
       console.error('Send OTP error:', error);
-      if (error.code === 'auth/too-many-requests') {
-        toast.error('Too many attempts. Please try again later.');
-      } else if (error.code === 'auth/invalid-phone-number') {
-        toast.error('Invalid phone number format');
-      } else {
-        toast.error('Failed to send OTP. Please try again.');
+      let message = 'Failed to send OTP. Please try again.';
+
+      if (error.code === 'auth/invalid-phone-number') {
+        message = 'Invalid phone number format';
+      } else if (error.code === 'auth/too-many-requests') {
+        message = 'Too many requests. Please try again later.';
+      } else if (error.code === 'auth/quota-exceeded') {
+        message = 'SMS quota exceeded. Please contact support.';
+      } else if (error.code === 'auth/argument-error') {
+        message = 'reCAPTCHA initialization failed. Please refresh the page.';
       }
+
+      toast.error(message);
+
+      // Reset reCAPTCHA on error
       resetRecaptcha();
     }
     setLoading(false);
   };
 
   const verifyOTP = async () => {
-    if (!confirmationResultRef.current) {
-      toast.error('Please request OTP first');
-      setStep('phone');
+    if (otp.length < 6) {
+      toast.error('Please enter the 6-digit OTP');
       return;
     }
+
+    if (!confirmationResultRef.current) {
+      toast.error('Please request OTP first');
+      return;
+    }
+
     setLoading(true);
     try {
+      // Verify OTP with Firebase
       const result = await confirmationResultRef.current.confirm(otp);
-      const idToken = await result.user.getIdToken();
+      const user = result.user;
 
-      const response = await api.post('/auth/firebase-verify', { idToken });
+      // Get Firebase ID token
+      const idToken = await user.getIdToken();
+
+      // Verify with backend and get/create user
+      const response = await api.post('/auth/verify-otp', {
+        idToken,
+        phone
+      });
+
       if (response.success) {
         login(response.user, response.token);
         toast.success('Login successful!');
         router.replace(response.user.isAdmin ? '/admin' : '/categories');
       } else {
-        toast.error(response.error || 'Login failed');
+        toast.error(response.error || 'Login failed. Please try again.');
       }
     } catch (error) {
       console.error('Verify OTP error:', error);
+      let message = 'Invalid OTP. Please try again.';
+
       if (error.code === 'auth/invalid-verification-code') {
-        toast.error('Invalid OTP. Please try again.');
+        message = 'Invalid OTP. Please check and try again.';
       } else if (error.code === 'auth/code-expired') {
-        toast.error('OTP expired. Please request a new one.');
-        confirmationResultRef.current = null;
-        setStep('phone');
-        setOtp('');
-        setTimer(0);
-      } else {
-        toast.error('Verification failed. Please try again.');
+        message = 'OTP expired. Please request a new one.';
       }
-      resetRecaptcha();
+
+      toast.error(message);
     }
     setLoading(false);
+  };
+
+  const handleResendOTP = async () => {
+    // Reset everything and resend
+    setOtp('');
+    setTimer(0);
+    confirmationResultRef.current = null;
+    resetRecaptcha();
+
+    // Resend OTP (will reinitialize recaptcha automatically)
+    await sendOTP();
+  };
+
+  const handleChangeNumber = () => {
+    setStep('phone');
+    setOtp('');
+    setTimer(0);
+    confirmationResultRef.current = null;
+    resetRecaptcha();
   };
 
   if (isLoading) {
@@ -142,6 +222,9 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-50 to-indigo-100 p-4">
+      {/* Invisible reCAPTCHA container - using ref instead of ID */}
+      <div ref={recaptchaContainerRef}></div>
+
       <Card className="w-full max-w-md shadow-xl">
         <CardHeader className="text-center">
           <img src="/logo.png" alt="SDLM Logo" className="mx-auto w-32 h-auto rounded-lg mb-4" />
@@ -214,26 +297,25 @@ export default function LoginPage() {
               >
                 {loading ? 'Verifying...' : 'Verify & Login'}
               </Button>
-              {timer === 0 ? (
+              {timer === 0 && (
                 <Button
                   variant="outline"
                   className="w-full"
-                  onClick={sendOTP}
+                  onClick={handleResendOTP}
                   disabled={loading}
                 >
                   Resend OTP
                 </Button>
-              ) : null}
+              )}
               <Button
                 variant="ghost"
                 className="w-full"
-                onClick={() => { resetRecaptcha(); setStep('phone'); setOtp(''); setTimer(0); }}
+                onClick={handleChangeNumber}
               >
                 Change Number
               </Button>
             </div>
           )}
-          <div id="recaptcha-container" />
         </CardContent>
       </Card>
     </div>

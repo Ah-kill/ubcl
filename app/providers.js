@@ -1,8 +1,6 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, createContext, useContext } from 'react';
-import { signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
 import { toast } from 'sonner';
 
 const AppContext = createContext();
@@ -15,14 +13,36 @@ export function getAuthHeaders() {
   };
 }
 
+/**
+ * Decode Firebase JWT token to get expiry
+ * Firebase ID tokens are JWTs: header.payload.signature (all base64)
+ * We only need to decode the payload to get the 'exp' claim
+ */
 function getTokenExpiry() {
   if (typeof window === 'undefined') return null;
   const token = localStorage.getItem('b2b_token');
   if (!token) return null;
+
   try {
-    const decoded = JSON.parse(atob(token));
-    return decoded.exp || null;
-  } catch {
+    // JWT format: header.payload.signature
+    const parts = token.split('.');
+    if (parts.length !== 3) {
+      // Not a valid JWT, might be old base64 token
+      return null;
+    }
+
+    // Decode the payload (second part)
+    const payload = parts[1];
+    const decoded = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+
+    // Firebase tokens have 'exp' claim (Unix timestamp in seconds)
+    if (decoded.exp) {
+      return decoded.exp * 1000; // Convert to milliseconds
+    }
+
+    return null;
+  } catch (error) {
+    console.error('Token decode error:', error);
     return null;
   }
 }
@@ -31,10 +51,15 @@ function isTokenExpired() {
   if (typeof window === 'undefined') return false;
   const token = localStorage.getItem('b2b_token');
   if (!token) return false;
+
   const exp = getTokenExpiry();
-  // Tokens without exp field are legacy — treat as expired
-  if (!exp) return true;
-  return Date.now() > exp;
+  if (!exp) {
+    // No expiry found - treat as expired for safety
+    return true;
+  }
+
+  // Check if expired (with 30 second buffer for clock skew)
+  return Date.now() > (exp - 30000);
 }
 
 function forceLogout() {
@@ -49,9 +74,22 @@ function forceLogout() {
 
 // Central fetch interceptor — checks expiry before request, handles 401 after response
 async function apiFetch(url, options = {}) {
-  if (isTokenExpired()) { forceLogout(); return {}; }
+  // Check token expiry before making request
+  if (isTokenExpired()) {
+    toast.error('Session expired. Please login again.');
+    forceLogout();
+    return {};
+  }
+
   const res = await fetch(url, options);
-  if (res.status === 401) { forceLogout(); return {}; }
+
+  // Handle 401 responses (token invalid/expired on backend)
+  if (res.status === 401) {
+    toast.error('Session expired. Please login again.');
+    forceLogout();
+    return {};
+  }
+
   return res.json();
 }
 
@@ -82,16 +120,29 @@ export function AppProvider({ children }) {
 
   // Schedule auto-logout when token expires
   const scheduleAutoLogout = useCallback(() => {
-    if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
+    // Clear any existing timeout
+    if (logoutTimerRef.current) {
+      clearTimeout(logoutTimerRef.current);
+      logoutTimerRef.current = null;
+    }
+
     const exp = getTokenExpiry();
     if (!exp) return;
+
     const msLeft = exp - Date.now();
+
+    // If already expired, logout immediately
     if (msLeft <= 0) {
+      toast.info('Session expired. Please login again.');
       forceLogout();
       return;
     }
+
     // setTimeout max is ~24.8 days (2^31-1 ms), cap to avoid overflow
     const delay = Math.min(msLeft, 2147483647);
+
+    console.log(`[Auth] Token expires in ${Math.floor(delay / 1000 / 60)} minutes`);
+
     logoutTimerRef.current = setTimeout(() => {
       toast.info('Session expired. Please login again.');
       forceLogout();
@@ -101,6 +152,7 @@ export function AppProvider({ children }) {
   useEffect(() => {
     // Check token expiry on load
     if (isTokenExpired()) {
+      console.log('[Auth] Token expired on load, clearing session');
       localStorage.removeItem('b2b_user');
       localStorage.removeItem('b2b_token');
       localStorage.removeItem('b2b_cart');
@@ -108,6 +160,7 @@ export function AppProvider({ children }) {
       return;
     }
 
+    // Load user and cart from localStorage
     const savedUser = localStorage.getItem('b2b_user');
     const savedCart = localStorage.getItem('b2b_cart');
     if (savedUser) {
@@ -118,9 +171,15 @@ export function AppProvider({ children }) {
     }
     setIsLoading(false);
 
-    // Start auto-logout timer for existing session
+    // Schedule auto-logout for existing session
     scheduleAutoLogout();
-    return () => { if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current); };
+
+    // Cleanup on unmount
+    return () => {
+      if (logoutTimerRef.current) {
+        clearTimeout(logoutTimerRef.current);
+      }
+    };
   }, [scheduleAutoLogout]);
 
   useEffect(() => {
@@ -133,17 +192,23 @@ export function AppProvider({ children }) {
     setUser(userData);
     localStorage.setItem('b2b_user', JSON.stringify(userData));
     localStorage.setItem('b2b_token', token);
+
+    // Schedule auto-logout for new session
     scheduleAutoLogout();
   };
 
   const logout = () => {
-    if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
+    // Clear auto-logout timer
+    if (logoutTimerRef.current) {
+      clearTimeout(logoutTimerRef.current);
+      logoutTimerRef.current = null;
+    }
+
     setUser(null);
     setCart([]);
     localStorage.removeItem('b2b_user');
     localStorage.removeItem('b2b_token');
     localStorage.removeItem('b2b_cart');
-    signOut(auth).catch(() => {});
   };
 
   const addToCart = (product, variant, quantity) => {

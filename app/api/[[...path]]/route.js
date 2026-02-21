@@ -3,6 +3,7 @@ import { connectToDatabase, getCollection } from '@/lib/firestore-db';
 import { v4 as uuidv4 } from 'uuid';
 import { seedCategories, generateSubcategories, generateProducts, resetSeedCounters } from '@/lib/seed';
 import * as XLSX from 'xlsx';
+
 // Lazy-loaded to prevent module crash from breaking all API routes
 let _verifyIdToken;
 async function verifyIdToken(idToken) {
@@ -24,121 +25,162 @@ function jsonResponse(data, status = 200) {
   return NextResponse.json(data, { status, headers: corsHeaders });
 }
 
-// Extract and decode the Bearer token from request headers
-function extractToken(request) {
+// Extract and verify Firebase ID token from request headers
+async function extractToken(request) {
   const auth = request.headers.get('Authorization');
   if (!auth || !auth.startsWith('Bearer ')) return null;
+
+  const idToken = auth.slice(7);
   try {
-    const token = JSON.parse(Buffer.from(auth.slice(7), 'base64').toString('utf8'));
-    if (!token.exp || Date.now() > token.exp) return null; // missing exp or expired
-    return token;
-  } catch {
+    const decodedToken = await verifyIdToken(idToken);
+
+    // Clean phone number to match Firestore format
+    // Firebase returns: +919876543210
+    // Firestore stores: 9876543210
+    const phoneNumber = decodedToken.phone_number || '';
+    const cleanPhone = phoneNumber.replace(/^\+91/, '').replace(/\D/g, '');
+
+    console.log('[extractToken] Phone from token:', phoneNumber, '→ Clean:', cleanPhone);
+
+    // Get user from Firestore to check admin status
+    const users = await getCollection('users');
+    const user = await users.findOne({ phone: cleanPhone });
+
+    if (!user) {
+      console.warn('[extractToken] User not found in Firestore for phone:', cleanPhone);
+    } else {
+      console.log('[extractToken] User found:', { id: user.id, isAdmin: user.isAdmin });
+    }
+
+    return {
+      userId: user?.id || decodedToken.uid,
+      phone: cleanPhone,
+      isAdmin: user?.isAdmin === true,
+      uid: decodedToken.uid
+    };
+  } catch (error) {
+    console.error('[extractToken] Token verification failed:', error.message);
     return null;
   }
 }
 
 // Returns error response if not admin, null if OK
-function requireAdmin(request) {
-  const token = extractToken(request);
+async function requireAdmin(request) {
+  const token = await extractToken(request);
+
+  console.log('[requireAdmin] Token:', token ? { userId: token.userId, phone: token.phone, isAdmin: token.isAdmin } : 'null');
+
   if (!token) {
+    console.warn('[requireAdmin] No token found - returning 401');
     return jsonResponse({ error: 'Authentication required' }, 401);
   }
+
   if (token.isAdmin !== true) {
-    return jsonResponse({ error: 'Admin access required' }, 403);
+    console.warn('[requireAdmin] User is not admin - returning 403');
+    return jsonResponse({
+      error: 'Admin access required',
+      debug: process.env.NODE_ENV === 'development' ? {
+        userId: token.userId,
+        phone: token.phone,
+        isAdmin: token.isAdmin
+      } : undefined
+    }, 403);
   }
+
+  console.log('[requireAdmin] Admin access granted for user:', token.userId);
   return null;
 }
 
-// ============ AUTH HANDLERS ============
+// ============ AUTH HANDLERS (Firebase Phone Auth) ============
 async function handleSendOTP(req) {
   const { phone } = await req.json();
   if (!phone || phone.length < 10) {
     return jsonResponse({ error: 'Valid phone number required' }, 400);
   }
-  // Mock OTP - in production use Firebase/Twilio
-  const otp = '123456';
-  return jsonResponse({ success: true, message: 'OTP sent successfully (demo: 123456)' });
-}
 
-async function handleVerifyOTP(req) {
-  const { phone, otp } = await req.json();
-  if (!phone || !otp) {
-    return jsonResponse({ error: 'Phone and OTP required' }, 400);
-  }
-
-  // Mock verification - accept 123456
-  if (otp !== '123456') {
-    return jsonResponse({ error: 'Invalid OTP' }, 401);
-  }
-
-  const users = await getCollection('users');
-  let user = await users.findOne({ phone });
-
-  if (!user) {
-    // Create new user
-    user = {
-      id: uuidv4(),
-      phone,
-      isAdmin: false,
-      createdAt: new Date().toISOString()
-    };
-    await users.insertOne(user);
-  }
-
-  const isAdmin = user.isAdmin === true;
-  const exp = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
-  const token = Buffer.from(JSON.stringify({ userId: user.id, phone, isAdmin, exp })).toString('base64');
-
+  // In development: Firebase Phone Auth is handled client-side with RecaptchaVerifier
+  // This endpoint is a no-op for Firebase Auth (OTP is sent directly from client to Firebase)
+  // Keeping this for backward compatibility with the frontend flow
   return jsonResponse({
     success: true,
-    user: { id: user.id, phone: user.phone, isAdmin, name: user.name, storeName: user.storeName, address: user.address },
-    token,
-    isNewUser: !user.name
+    message: 'Please complete phone verification in your browser'
   });
 }
 
-async function handleFirebaseVerify(req) {
-  const { idToken } = await req.json();
+async function handleVerifyOTP(req) {
+  const { idToken, phone } = await req.json();
+
+  console.log('[handleVerifyOTP] Received request:', { hasToken: !!idToken, phone });
+
   if (!idToken) {
     return jsonResponse({ error: 'Firebase ID token required' }, 400);
   }
 
   try {
-    const decoded = await verifyIdToken(idToken);
-    const phoneNumber = decoded.phone_number;
+    console.log('[handleVerifyOTP] Verifying Firebase ID token...');
+
+    // Verify the Firebase ID token
+    const decodedToken = await verifyIdToken(idToken);
+
+    console.log('[handleVerifyOTP] Token verified successfully:', {
+      uid: decodedToken.uid,
+      phone_number: decodedToken.phone_number
+    });
+
+    const phoneNumber = decodedToken.phone_number;
+
     if (!phoneNumber) {
+      console.error('[handleVerifyOTP] Phone number not found in token');
       return jsonResponse({ error: 'Phone number not found in token' }, 400);
     }
 
-    // Strip country code: +917416174547 → 7416174547
-    const phone = phoneNumber.replace(/^\+91/, '');
+    // Extract just the digits (remove +91 country code if present)
+    const cleanPhone = phoneNumber.replace(/^\+91/, '').replace(/\D/g, '');
+    console.log('[handleVerifyOTP] Clean phone:', cleanPhone);
 
+    // Get or create user in Firestore
     const users = await getCollection('users');
-    let user = await users.findOne({ phone });
+    let user = await users.findOne({ phone: cleanPhone });
 
     if (!user) {
+      console.log('[handleVerifyOTP] Creating new user');
       user = {
         id: uuidv4(),
-        phone,
+        phone: cleanPhone,
         isAdmin: false,
         createdAt: new Date().toISOString()
       };
       await users.insertOne(user);
+    } else {
+      console.log('[handleVerifyOTP] Found existing user:', user.id);
     }
 
     const isAdmin = user.isAdmin === true;
-    const exp = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
-    const token = Buffer.from(JSON.stringify({ userId: user.id, phone, isAdmin, exp })).toString('base64');
 
     return jsonResponse({
       success: true,
-      user: { id: user.id, phone: user.phone, isAdmin, name: user.name, storeName: user.storeName, address: user.address },
-      token,
+      user: {
+        id: user.id,
+        phone: user.phone,
+        isAdmin,
+        name: user.name,
+        storeName: user.storeName,
+        address: user.address
+      },
+      token: idToken, // Return the Firebase ID token
       isNewUser: !user.name
     });
   } catch (error) {
-    console.error('Firebase verify error:', error);
-    return jsonResponse({ error: 'Invalid or expired Firebase token', detail: error.message || String(error) }, 401);
+    console.error('[handleVerifyOTP] ERROR:', error);
+    console.error('[handleVerifyOTP] Error details:', {
+      message: error.message,
+      code: error.code,
+      stack: error.stack
+    });
+    return jsonResponse({
+      error: 'Invalid or expired token',
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+    }, 401);
   }
 }
 
@@ -1098,20 +1140,20 @@ export async function GET(request, { params }) {
       const isAdminQuery = searchParams.get('admin') === 'true';
       // Fetching all orders requires admin
       if (isAdminQuery) {
-        const authErr = requireAdmin(request);
+        const authErr = await requireAdmin(request);
         if (authErr) return authErr;
       }
       return handleGetOrders(userId, isAdminQuery);
     }
     
     if (path[0] === 'admin' && path[1] === 'stats') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleGetStats();
     }
 
     if (path[0] === 'users') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       const users = await getCollection('users');
       const result = await users.find().toArray();
@@ -1119,7 +1161,7 @@ export async function GET(request, { params }) {
     }
 
     if (path[0] === 'export') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       const type = searchParams.get('type');
       return handleExport(type);
@@ -1145,24 +1187,23 @@ export async function POST(request, { params }) {
     if (path[0] === 'auth') {
       if (path[1] === 'send-otp') return handleSendOTP(request);
       if (path[1] === 'verify-otp') return handleVerifyOTP(request);
-      if (path[1] === 'firebase-verify') return handleFirebaseVerify(request);
       if (path[1] === 'update-profile') return handleUpdateProfile(request);
     }
     
     if (path[0] === 'categories') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleCreateCategory(request);
     }
 
     if (path[0] === 'subcategories') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleCreateSubcategory(request);
     }
 
     if (path[0] === 'products') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleCreateProduct(request);
     }
@@ -1176,19 +1217,19 @@ export async function POST(request, { params }) {
     }
 
     if (path[0] === 'users') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleCreateAdmin(request);
     }
 
     if (path[0] === 'import') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleImport(request);
     }
 
     if (path[0] === 'seed') {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       const { searchParams } = new URL(request.url);
       const force = searchParams.get('force') === 'true';
@@ -1209,37 +1250,37 @@ export async function PUT(request, { params }) {
     await connectToDatabase();
     
     if (path[0] === 'categories' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleUpdateCategory(request, path[1]);
     }
 
     if (path[0] === 'subcategories' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleUpdateSubcategory(request, path[1]);
     }
 
     if (path[0] === 'products' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleUpdateProduct(request, path[1]);
     }
 
     if (path[0] === 'orders' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleUpdateOrderStatus(request, path[1]);
     }
 
     if (path[0] === 'users' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleMakeAdmin(request, path[1]);
     }
 
     if (path[0] === 'configurations' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleUpdateConfiguration(path[1], request);
     }
@@ -1259,19 +1300,19 @@ export async function DELETE(request, { params }) {
     await connectToDatabase();
     
     if (path[0] === 'categories' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleDeleteCategory(path[1]);
     }
 
     if (path[0] === 'subcategories' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleDeleteSubcategory(path[1]);
     }
 
     if (path[0] === 'products' && path[1]) {
-      const authErr = requireAdmin(request);
+      const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleDeleteProduct(path[1]);
     }
