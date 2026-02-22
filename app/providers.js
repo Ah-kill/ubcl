@@ -137,14 +137,22 @@ export function AppProvider({ children }) {
         updated[existingIndex].quantity += quantity;
         return updated;
       }
+      // Compute combinationLabel from combination object, fallback to variant.name
+      const combinationLabel = variant.combination && Object.keys(variant.combination).length > 0
+        ? Object.values(variant.combination).join(' / ')
+        : (variant.name || '');
       return [...prev, {
         productId: product.id,
         productName: product.name,
         variantId: variant.id,
-        variantName: variant.name,
+        combination: variant.combination || {},
+        combinationLabel,
+        sku: variant.sku || '',
+        // Legacy field for backward compat with old order display code
+        variantName: combinationLabel,
         price: variant.price,
         quantity,
-        image: product.image
+        image: variant.image || product.image
       }];
     });
     toast.success('Added to cart!');

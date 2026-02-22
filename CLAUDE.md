@@ -128,7 +128,7 @@ appId: "1:604789417515:web:c7afe6a25c9f4b20f76c6e"
 | `users` | id, phone, isAdmin, name, storeName, address |
 | `categories` | id, name, isActive |
 | `subcategories` | id, categoryId, name, isActive |
-| `products` | id, subcategoryId, name, variants[], isActive |
+| `products` | id, subcategoryId, name, **attributes[]**, **variants[]{combination,price,sku,image}**, isActive |
 | `carts` | userId, items[] |
 | `orders` | id, userId, orderNumber, status, paymentStatus, items[], **pricing{}** |
 | `configurations` | name, id, [config-specific fields] |
@@ -243,9 +243,16 @@ All routes are under `/api/[...path]`. Auth uses **Firebase ID tokens** (JWT for
 ### Products
 - `GET /api/products?subcategoryId=X`
 - `GET /api/products/:id`
-- `POST /api/products` — `{ subcategoryId, name, variants: [{name, price, unit}] }`
+- `POST /api/products` — `{ subcategoryId, name, attributes: [{name, values[]}], variants: [{combination{}, price, sku?, image?}] }`
 - `PUT /api/products/:id`
 - `DELETE /api/products/:id`
+
+### Excel Import / Export (Unified)
+- `GET /api/export` — Download one Excel with all categories, subcategories, and products (dynamic attribute columns)
+- `POST /api/import` — Upload that same Excel to create/update everything in one shot
+  - Fixed columns: `Category`, `Subcategory`, `ProductCode`, `ProductName`, `ProductImage`, `Price`, `SKU`, `VariantImage`, `isActive`
+  - Any extra column = attribute name; its cell value = that variant's attribute value
+  - Rows grouped by `ProductCode`; categories & subcategories auto-created by name
 
 ### Cart
 - `GET /api/cart?userId=X`
@@ -797,20 +804,20 @@ Show complete pricing breakdown from `order.pricing`:
 
 | Component | Status |
 |-----------|--------|
-| Backend API | ✅ Deployed |
+| Backend API | ✅ Complete |
 | Pricing Logic | ✅ Complete |
-| Order Schema | ✅ Updated |
-| Admin Settings UI | ⏳ To Do |
-| Checkout UI | ⏳ To Do |
-| Order View UI | ⏳ To Do |
+| Order Schema | ✅ Complete |
+| Admin Settings UI | ✅ Complete |
+| Checkout UI | ✅ Complete |
+| Order View UI | ✅ Complete |
+| Multi-Dimensional Variants | ✅ Complete |
+| Unified Excel Import/Export | ✅ Complete |
 
 ### Files Reference
 
 - `lib/pricing-config.js` - Pricing calculation engine
 - `app/api/[[...path]]/route.js` - API endpoints
 - `CLAUDE.md` - This documentation
-
-**Backend is live! Build mobile-friendly frontend UI next.** 📱
 
 ### Firebase Admin SDK - Cloud Functions Compatibility
 
@@ -860,7 +867,91 @@ export const adminDb = getFirestore(firebaseAdmin);
 `lib/seed.js` provides:
 - `seedCategories` — 5 B2B categories (Food, Household, Personal Care, Stationery, Electronics)
 - `generateSubcategories(categoryId, categoryName)` — 3 subcats per category
-- `generateProducts(subcategoryId, subcategoryName)` — 4 products per subcat, each with 3 variants
+- `generateProducts(subcategoryId, subcategoryName)` — 4 products per subcat using the new `attributes` + `variants[].combination` schema
+
+Helper functions in seed.js:
+```js
+// Single-attribute product (e.g. Size: 500ml / 1L / 2L)
+size1D(attrName, items) // items: [{value, price, sku?}]
+
+// Two-attribute product with selective combinations (Amazon-style)
+size2D(attr1, attr2, combos) // combos: [[val1, val2, price, sku?], ...]
+// Intentionally leave out combos to create unclickable unavailable states
+```
+
+Several products use 2 attributes with intentionally missing combinations to demo the unavailable-state UI (e.g. Salted Butter: Pack Size × Type, iPhone-style products in Electronics).
+
+---
+
+## Multi-Dimensional Variant System
+
+Products support Amazon-style multi-attribute variant selection. Each product has **attributes** (axes) and only the valid **combinations** (SKUs) — not all permutations.
+
+### Product Schema
+
+```js
+{
+  id: "prod-1",
+  code: "IPH-15",
+  name: "iPhone 15",
+  subcategoryId: "...",
+  image: "https://...",
+  attributes: [
+    { name: "Color", values: ["Blue", "Orange"] },
+    { name: "Storage", values: ["128GB", "256GB"] }
+  ],
+  variants: [
+    { id: "v1", combination: { Color: "Blue", Storage: "128GB" }, price: 79999, sku: "IPH-B128", image: null, isActive: true },
+    { id: "v2", combination: { Color: "Blue", Storage: "256GB" }, price: 89999, sku: "IPH-B256", image: null, isActive: true },
+    { id: "v3", combination: { Color: "Orange", Storage: "128GB" }, price: 79999, sku: "IPH-O128", image: null, isActive: true }
+    // Orange + 256GB intentionally missing → shown unclickable on storefront
+  ],
+  isActive: true
+}
+```
+
+### Cart / Order Item Schema
+
+```js
+{
+  productId: "...", productName: "iPhone 15",
+  variantId: "v1",
+  combination: { Color: "Blue", Storage: "128GB" },
+  combinationLabel: "Blue / 128GB",   // pre-computed for display
+  sku: "IPH-B128",
+  variantName: "Blue / 128GB",        // legacy compat field
+  price: 79999, quantity: 1, image: "https://..."
+}
+```
+
+### Storefront Behaviour (`app/categories/page.js`)
+
+- `ProductVariantSelector` renders one row of buttons per attribute
+- For each candidate value, checks if **any active variant** satisfies all currently-selected attributes + that value → if not, renders greyed-out + line-through (unclickable)
+- Selected combination dynamically updates the displayed image and price
+- "Add to Cart" is blocked until all attributes are selected
+
+### Admin Product Form (`app/admin/page.js`)
+
+1. **Attributes section** — list rows of (Name, comma-separated Values), Add/Remove buttons
+2. **"Generate All Combinations"** — auto-populates the variants table with every permutation; preserves existing data where combinations match
+3. **Variants table** — one row per SKU, columns: [each attribute], Price, SKU, Image URL, Active, Delete
+4. **"Add Row"** — manually add a variant without generating all combinations
+
+### Excel Import/Export Format
+
+One unified file for everything (categories, subcategories, products, variants):
+
+| Category | Subcategory | ProductCode | ProductName | Color | Storage | Price | SKU | VariantImage | isActive |
+|---|---|---|---|---|---|---|---|---|---|
+| Electronics | Phones | IPH-15 | iPhone 15 | Blue | 128GB | 79999 | IPH-B128 | | TRUE |
+| Electronics | Phones | IPH-15 | iPhone 15 | Blue | 256GB | 89999 | IPH-B256 | | TRUE |
+| Electronics | Phones | IPH-15 | iPhone 15 | Orange | 128GB | 79999 | IPH-O128 | | TRUE |
+
+- Fixed columns: `Category`, `Subcategory`, `ProductCode`, `ProductName`, `ProductImage`, `Price`, `SKU`, `VariantImage`, `isActive`
+- Any extra column = attribute name; cell value = attribute value for that row's combination
+- Categories & subcategories auto-created by name if they don't exist
+- Rows grouped by `ProductCode`; variant IDs preserved across updates by matching combinations
 
 ---
 

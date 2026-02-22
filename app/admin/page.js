@@ -50,9 +50,7 @@ export default function AdminPage() {
   const [modalSaving, setModalSaving] = useState(false);
 
   // Excel import refs and state
-  const catFileRef = useRef(null);
-  const subFileRef = useRef(null);
-  const prodFileRef = useRef(null);
+  const allFileRef = useRef(null);
   const [uploadLoading, setUploadLoading] = useState(false);
   const [showImportResults, setShowImportResults] = useState(false);
   const [importResults, setImportResults] = useState(null);
@@ -81,7 +79,8 @@ export default function AdminPage() {
   const [subcategoryForm, setSubcategoryForm] = useState({ code: '', name: '', categoryId: '', description: '', image: '' });
   const [productForm, setProductForm] = useState({
     code: '', name: '', description: '', image: '', subcategoryId: '',
-    variants: [{ code: '', name: '', price: 0, stock: 100 }]
+    attributes: [{ name: '', values: '' }],
+    variants: [{ sku: '', combination: {}, price: '', image: '', isActive: true }]
   });
 
   // Auth guard
@@ -312,29 +311,84 @@ export default function AdminPage() {
 
   const openProductModal = (product = null) => {
     setEditingProduct(product);
-    setProductForm(product ? {
-      code: product.code || '', name: product.name, description: product.description || '', image: product.image || '',
-      subcategoryId: product.subcategoryId,
-      variants: (product.variants || []).map(v => ({ ...v, code: v.code || '' }))
-    } : { code: '', name: '', description: '', image: '', subcategoryId: '', variants: [{ code: '', name: '', description: '', image: '', price: 0, stock: 100 }] });
+    if (product) {
+      setProductForm({
+        code: product.code || '', name: product.name, description: product.description || '', image: product.image || '',
+        subcategoryId: product.subcategoryId,
+        attributes: (product.attributes || []).map(a => ({ name: a.name, values: (a.values || []).join(', ') })),
+        variants: (product.variants || []).map(v => ({
+          id: v.id, sku: v.sku || '', combination: { ...(v.combination || {}) },
+          price: v.price, image: v.image || '', isActive: v.isActive !== false
+        }))
+      });
+    } else {
+      setProductForm({
+        code: '', name: '', description: '', image: '', subcategoryId: '',
+        attributes: [{ name: '', values: '' }],
+        variants: [{ sku: '', combination: {}, price: '', image: '', isActive: true }]
+      });
+    }
     setShowProductModal(true);
   };
 
-  const addVariant = () => setProductForm(prev => ({ ...prev, variants: [...prev.variants, { code: '', name: '', description: '', image: '', price: 0, stock: 100 }] }));
-  const removeVariant = (index) => setProductForm(prev => ({ ...prev, variants: prev.variants.filter((_, i) => i !== index) }));
-  const updateVariant = (index, field, value) => setProductForm(prev => ({ ...prev, variants: prev.variants.map((v, i) => i === index ? { ...v, [field]: value } : v) }));
+  // Attribute helpers
+  const addAttribute = () => setProductForm(prev => ({ ...prev, attributes: [...prev.attributes, { name: '', values: '' }] }));
+  const removeAttribute = (i) => setProductForm(prev => ({ ...prev, attributes: prev.attributes.filter((_, idx) => idx !== i) }));
+  const updateAttribute = (i, field, value) => setProductForm(prev => ({
+    ...prev, attributes: prev.attributes.map((a, idx) => idx === i ? { ...a, [field]: value } : a)
+  }));
+
+  // Variant row helpers
+  const addVariantRow = () => setProductForm(prev => ({
+    ...prev, variants: [...prev.variants, { sku: '', combination: {}, price: '', image: '', isActive: true }]
+  }));
+  const removeVariantRow = (i) => setProductForm(prev => ({ ...prev, variants: prev.variants.filter((_, idx) => idx !== i) }));
+  const updateVariantRow = (i, field, value) => setProductForm(prev => ({
+    ...prev, variants: prev.variants.map((v, idx) => idx === i ? { ...v, [field]: value } : v)
+  }));
+  const updateVariantCombination = (i, attrName, value) => setProductForm(prev => ({
+    ...prev, variants: prev.variants.map((v, idx) => idx === i ? { ...v, combination: { ...v.combination, [attrName]: value } } : v)
+  }));
+
+  // Generate all permutations from current attributes
+  const generateAllCombinations = () => {
+    const attrs = productForm.attributes
+      .filter(a => a.name.trim() && a.values.trim())
+      .map(a => ({ name: a.name.trim(), values: a.values.split(',').map(v => v.trim()).filter(Boolean) }));
+    if (attrs.length === 0) { toast.error('Add at least one attribute with values first'); return; }
+    let combos = [{}];
+    for (const attr of attrs) {
+      const next = [];
+      for (const c of combos) for (const v of attr.values) next.push({ ...c, [attr.name]: v });
+      combos = next;
+    }
+    const existing = productForm.variants;
+    setProductForm(prev => ({
+      ...prev,
+      variants: combos.map(combination => {
+        const match = existing.find(v => JSON.stringify(v.combination) === JSON.stringify(combination));
+        return match || { sku: '', combination, price: '', image: '', isActive: true };
+      })
+    }));
+    toast.success(`Generated ${combos.length} combination${combos.length !== 1 ? 's' : ''}`);
+  };
 
   const saveProduct = async () => {
     if (!productForm.code?.trim()) { toast.error('Product code is required'); return; }
     if (!productForm.name || !productForm.subcategoryId) { toast.error('Name and subcategory are required'); return; }
-    for (let i = 0; i < productForm.variants.length; i++) {
-      if (!productForm.variants[i].code?.trim()) { toast.error(`Variant ${i + 1} code is required`); return; }
-    }
+    const attributes = productForm.attributes
+      .filter(a => a.name.trim() && a.values.trim())
+      .map(a => ({ name: a.name.trim(), values: a.values.split(',').map(v => v.trim()).filter(Boolean) }));
+    const variants = productForm.variants
+      .filter(v => v.price !== '' && v.price !== null && v.price !== undefined && String(v.price) !== '')
+      .map(v => ({ ...(v.id ? { id: v.id } : {}), sku: v.sku || '', combination: v.combination || {}, price: Number(v.price), image: v.image || '', isActive: v.isActive !== false }));
+    if (variants.length === 0) { toast.error('At least one variant with a price is required'); return; }
     setModalSaving(true);
     try {
+      const payload = { code: productForm.code.trim().toUpperCase(), name: productForm.name, description: productForm.description, image: productForm.image, subcategoryId: productForm.subcategoryId, attributes, variants };
       const result = editingProduct
-        ? await api.put(`/products/${editingProduct.id}`, productForm)
-        : await api.post('/products', productForm);
+        ? await api.put(`/products/${editingProduct.id}`, payload)
+        : await api.post('/products', payload);
       if (result?.error) { toast.error(result.error); setModalSaving(false); return; }
       toast.success(editingProduct ? 'Product updated' : 'Product created');
       setShowProductModal(false);
@@ -343,7 +397,7 @@ export default function AdminPage() {
     setModalSaving(false);
   };
 
-  const handleExcelUpload = async (type, e) => {
+  const handleExcelUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = ''; // reset so same file can be re-uploaded
     if (!file) return;
@@ -358,18 +412,17 @@ export default function AdminPage() {
     setUploadLoading(true);
     try {
       const fd = new FormData();
-      fd.append('type', type);
       fd.append('file', file);
       const result = await api.upload('/import', fd);
 
       if (result.error) {
         toast.error(result.error);
       } else {
-        setImportResults({ ...result, type });
+        setImportResults({ ...result, type: 'catalog' });
         setShowImportResults(true);
         if (result.created > 0 || result.updated > 0) {
-          if (type === 'products') refreshProducts();
-          else refreshCatalog();
+          refreshCatalog();
+          refreshProducts();
         }
       }
     } catch {
@@ -378,10 +431,10 @@ export default function AdminPage() {
     setUploadLoading(false);
   };
 
-  const downloadExport = async (type) => {
+  const downloadExport = async () => {
     try {
       const token = localStorage.getItem('b2b_token');
-      const res = await fetch(`/api/export?type=${type}`, {
+      const res = await fetch(`/api/export`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
@@ -393,7 +446,7 @@ export default function AdminPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${type}_export.xlsx`;
+      a.download = `catalog_export.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -602,33 +655,11 @@ export default function AdminPage() {
             <Card className="p-4 sm:p-6 overflow-hidden">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                 <h3 className="font-semibold shrink-0">Categories & Subcategories</h3>
-                <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
-                  {/* Categories Excel */}
-                  <Button variant="outline" size="sm" className="h-8 gap-1.5 shrink-0 text-xs" onClick={() => downloadExport('categories')}>
-                    <Download className="w-3.5 h-3.5" /> Cat
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-8 gap-1.5 shrink-0 text-xs" onClick={() => catFileRef.current?.click()} disabled={uploadLoading}>
-                    <Upload className="w-3.5 h-3.5" /> Cat
-                  </Button>
-                  <span className="w-px h-5 bg-border shrink-0" />
-                  {/* Subcategories Excel */}
-                  <Button variant="outline" size="sm" className="h-8 gap-1.5 shrink-0 text-xs" onClick={() => downloadExport('subcategories')}>
-                    <Download className="w-3.5 h-3.5" /> Sub
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-8 gap-1.5 shrink-0 text-xs" onClick={() => subFileRef.current?.click()} disabled={uploadLoading}>
-                    <Upload className="w-3.5 h-3.5" /> Sub
-                  </Button>
-                  <span className="w-px h-5 bg-border shrink-0" />
-                  <Button size="sm" className="shrink-0" onClick={() => openCategoryModal()}>
-                    <Plus className="w-4 h-4 shrink-0" />
-                    <span className="ml-1.5">Add</span>
-                  </Button>
-                </div>
+                <Button size="sm" className="shrink-0" onClick={() => openCategoryModal()}>
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span className="ml-1.5">Add</span>
+                </Button>
               </div>
-              <input type="file" ref={catFileRef} accept=".xlsx,.xls,.csv" className="hidden"
-                onChange={(e) => handleExcelUpload('categories', e)} />
-              <input type="file" ref={subFileRef} accept=".xlsx,.xls,.csv" className="hidden"
-                onChange={(e) => handleExcelUpload('subcategories', e)} />
               {/* Active categories */}
               <div className="space-y-4">
                 {categories.filter(c => c.isActive !== false).map(cat => (
@@ -736,10 +767,10 @@ export default function AdminPage() {
               <div className="flex items-center justify-between gap-2 mb-4">
                 <h3 className="font-semibold shrink-0">Products ({products.filter(p => p.isActive !== false).length})</h3>
                 <div className="flex items-center gap-1 sm:gap-1.5">
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => downloadExport('products')} title="Download Products Excel">
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={downloadExport} title="Download All (Excel)">
                     <Download className="w-4 h-4" />
                   </Button>
-                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => prodFileRef.current?.click()} disabled={uploadLoading} title="Upload Products Excel">
+                  <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={() => allFileRef.current?.click()} disabled={uploadLoading} title="Upload All (Excel)">
                     <Upload className="w-4 h-4" />
                   </Button>
                   <span className="w-px h-5 bg-border shrink-0" />
@@ -749,8 +780,8 @@ export default function AdminPage() {
                   </Button>
                 </div>
               </div>
-              <input type="file" ref={prodFileRef} accept=".xlsx,.xls,.csv" className="hidden"
-                onChange={(e) => handleExcelUpload('products', e)} />
+              <input type="file" ref={allFileRef} accept=".xlsx,.xls,.csv" className="hidden"
+                onChange={handleExcelUpload} />
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
@@ -780,7 +811,13 @@ export default function AdminPage() {
                         <td className="py-3 px-2"><span className="text-sm">{subcategories.find(s => s.id === product.subcategoryId)?.name || 'N/A'}</span></td>
                         <td className="py-3 px-2">
                           <div className="flex flex-wrap gap-1">
-                            {product.variants?.map(v => <Badge key={v.id} variant="outline" className="text-xs">{v.name}</Badge>)}
+                            {product.variants?.map(v => (
+                              <Badge key={v.id} variant="outline" className="text-xs">
+                                {v.combination && Object.keys(v.combination).length > 0
+                                  ? Object.values(v.combination).join(' / ')
+                                  : (v.name || v.sku || 'Default')}
+                              </Badge>
+                            ))}
                           </div>
                         </td>
                         <td className="py-3 px-2">
@@ -1485,63 +1522,102 @@ export default function AdminPage() {
                 )}
               </div>
             </div>
+            {/* Attributes */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <Label>Variants *</Label>
-                <Button type="button" variant="outline" size="sm" onClick={addVariant}><Plus className="w-3 h-3 mr-1" /> Add Variant</Button>
+                <Label className="font-semibold">Attributes</Label>
+                <Button type="button" variant="outline" size="sm" onClick={addAttribute}><Plus className="w-3 h-3 mr-1" /> Add Attribute</Button>
               </div>
-              {productForm.variants.map((variant, idx) => (
-                <div key={idx} className="border rounded-lg p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">Variant {idx + 1}</span>
-                    {productForm.variants.length > 1 && (
-                      <Button type="button" variant="ghost" size="sm" className="text-destructive h-7"
-                        onClick={() => removeVariant(idx)}>
-                        <Trash2 className="w-4 h-4 mr-1" /> Remove
-                      </Button>
-                    )}
-                  </div>
-                  <div className="grid sm:grid-cols-4 gap-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs">Code <span className="text-destructive">*</span></Label>
-                      <Input placeholder="e.g. VAR-001" value={variant.code || ''}
-                        onChange={(e) => updateVariant(idx, 'code', e.target.value.toUpperCase())} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Variant Name <span className="text-destructive">*</span></Label>
-                      <Input placeholder="e.g., LSD, MSD, HDD" value={variant.name}
-                        onChange={(e) => updateVariant(idx, 'name', e.target.value)} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Price (₹) <span className="text-destructive">*</span></Label>
-                      <Input type="number" placeholder="0" value={variant.price}
-                        onChange={(e) => updateVariant(idx, 'price', Number(e.target.value))} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Stock</Label>
-                      <Input type="number" placeholder="100" value={variant.stock || ''}
-                        onChange={(e) => updateVariant(idx, 'stock', Number(e.target.value))} />
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Variant Description</Label>
-                    <Input placeholder="Describe this variant" value={variant.description || ''}
-                      onChange={(e) => updateVariant(idx, 'description', e.target.value)} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Variant Image URL</Label>
-                    <div className="flex gap-2">
-                      <Input placeholder="https://example.com/variant-image.jpg" value={variant.image || ''}
-                        onChange={(e) => updateVariant(idx, 'image', e.target.value)} className="flex-1" />
-                      {variant.image && (
-                        <div className="w-10 h-10 rounded border overflow-hidden flex-shrink-0">
-                          <img src={variant.image} alt={variant.name} className="w-full h-full object-cover" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
+              <p className="text-xs text-muted-foreground">Define the axes for your variants (e.g. Color, Size). Values are comma-separated.</p>
+              {productForm.attributes.map((attr, i) => (
+                <div key={i} className="flex gap-2 items-center">
+                  <Input className="w-36 shrink-0" placeholder="Name (e.g. Color)" value={attr.name}
+                    onChange={(e) => updateAttribute(i, 'name', e.target.value)} />
+                  <Input className="flex-1" placeholder="Values (e.g. Blue, Orange, Black)" value={attr.values}
+                    onChange={(e) => updateAttribute(i, 'values', e.target.value)} />
+                  {productForm.attributes.length > 1 && (
+                    <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-destructive" onClick={() => removeAttribute(i)}>
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  )}
                 </div>
               ))}
+            </div>
+
+            {/* Variants Table */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <Label className="font-semibold">Variants (SKUs) *</Label>
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={generateAllCombinations}>
+                    Generate All Combinations
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={addVariantRow}>
+                    <Plus className="w-3 h-3 mr-1" /> Add Row
+                  </Button>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">Each row is one purchasable SKU. Fill in the attribute values, price, and optional SKU/image.</p>
+              <div className="overflow-x-auto border rounded-lg">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      {productForm.attributes.filter(a => a.name.trim()).map((a, i) => (
+                        <th key={i} className="text-left px-3 py-2 font-medium whitespace-nowrap">{a.name}</th>
+                      ))}
+                      <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Price (₹) *</th>
+                      <th className="text-left px-3 py-2 font-medium whitespace-nowrap">SKU</th>
+                      <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Image URL</th>
+                      <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Active</th>
+                      <th className="px-3 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {productForm.variants.map((variant, i) => (
+                      <tr key={i} className="border-t">
+                        {productForm.attributes.filter(a => a.name.trim()).map((a, ai) => (
+                          <td key={ai} className="px-2 py-1.5">
+                            <Input className="h-8 min-w-[80px] text-xs" placeholder={a.name}
+                              value={variant.combination?.[a.name] || ''}
+                              onChange={(e) => updateVariantCombination(i, a.name, e.target.value)} />
+                          </td>
+                        ))}
+                        <td className="px-2 py-1.5">
+                          <Input type="number" className="h-8 w-24 text-xs" placeholder="0" value={variant.price}
+                            onChange={(e) => updateVariantRow(i, 'price', e.target.value)} />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <Input className="h-8 w-28 text-xs font-mono" placeholder="SKU-001" value={variant.sku}
+                            onChange={(e) => updateVariantRow(i, 'sku', e.target.value.toUpperCase())} />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <div className="flex items-center gap-1">
+                            <Input className="h-8 w-36 text-xs" placeholder="https://..." value={variant.image}
+                              onChange={(e) => updateVariantRow(i, 'image', e.target.value)} />
+                            {variant.image && (
+                              <div className="w-7 h-7 rounded border overflow-hidden flex-shrink-0">
+                                <img src={variant.image} alt="" className="w-full h-full object-cover" />
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-1.5">
+                          <Switch checked={variant.isActive !== false}
+                            onCheckedChange={(v) => updateVariantRow(i, 'isActive', v)} />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          {productForm.variants.length > 1 && (
+                            <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-destructive"
+                              onClick={() => removeVariantRow(i)}>
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
           <DialogFooter>
@@ -1581,7 +1657,7 @@ export default function AdminPage() {
                     </div>
                     <div className="flex-1">
                       <p className="font-medium text-sm">{item.productName}</p>
-                      <p className="text-xs text-muted-foreground">Variant: {item.variantName}</p>
+                      <p className="text-xs text-muted-foreground">{item.combinationLabel || item.variantName || ''}{item.sku ? ` · ${item.sku}` : ''}</p>
                       <div className="flex justify-between mt-1">
                         <span className="text-xs">₹{item.price} × {item.quantity}</span>
                         <span className="text-sm font-semibold">₹{item.price * item.quantity}</span>
