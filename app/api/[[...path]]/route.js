@@ -749,9 +749,25 @@ async function handleGetOrderHistory(orderId) {
   return jsonResponse(records);
 }
 
-// ============ EXCEL EXPORT HANDLER (unified all-in-one) ============
-// Exports all categories, subcategories, products and their variants in one sheet.
-// Format: Category | Subcategory | ProductCode | ProductName | ProductImage | [AttrCols...] | Price | SKU | VariantImage | isActive
+async function handleDeleteOrder(orderId) {
+  const orders = await getCollection('orders');
+  const order = await orders.findOne({ id: orderId });
+  if (!order) return jsonResponse({ error: 'Order not found' }, 404);
+
+  // Delete all status history records for this order first
+  const historyCol = await getCollection('order_status_history');
+  await historyCol.deleteMany({ orderId });
+
+  // Delete the order
+  await orders.deleteMany({ id: orderId });
+
+  return jsonResponse({ success: true });
+}
+
+// ============ EXCEL EXPORT HANDLER (3-sheet workbook) ============
+// Sheet 1 "Categories":    Code | Name | Description | Image | isActive
+// Sheet 2 "Subcategories": Code | Name | CategoryCode | Description | Image | isActive
+// Sheet 3 "Products":      CategoryCode | SubcategoryCode | ProductCode | ProductName | ProductImage | [AttrCols...] | Price | SKU | VariantImage | isActive
 async function handleExport() {
   const catCol = await getCollection('categories');
   const subCol = await getCollection('subcategories');
@@ -764,7 +780,29 @@ async function handleExport() {
   const catById = new Map(allCats.map(c => [c.id, c]));
   const subById = new Map(allSubs.map(s => [s.id, s]));
 
-  // Collect all unique attribute names across all products for dynamic columns
+  // ── Sheet 1: Categories ───────────────────────────────────────────────────
+  const catRows = allCats.map(c => ({
+    Code: c.code || '',
+    Name: c.name || '',
+    Description: c.description || '',
+    Image: c.image || '',
+    isActive: c.isActive !== false,
+  }));
+
+  // ── Sheet 2: Subcategories ────────────────────────────────────────────────
+  const subRows = allSubs.map(s => {
+    const cat = catById.get(s.categoryId) || {};
+    return {
+      Code: s.code || '',
+      Name: s.name || '',
+      CategoryCode: cat.code || '',
+      Description: s.description || '',
+      Image: s.image || '',
+      isActive: s.isActive !== false,
+    };
+  });
+
+  // ── Sheet 3: Products ─────────────────────────────────────────────────────
   const allAttrNames = new Set();
   for (const p of allProds) {
     for (const attr of (p.attributes || [])) {
@@ -773,52 +811,38 @@ async function handleExport() {
   }
   const attrCols = [...allAttrNames];
 
-  const sheetData = [];
-
+  const prodRows = [];
   for (const p of allProds) {
     const sub = subById.get(p.subcategoryId) || {};
     const cat = catById.get(sub.categoryId) || {};
     const variants = p.variants || [];
-
+    const base = {
+      CategoryCode: cat.code || '',
+      SubcategoryCode: sub.code || '',
+      ProductCode: p.code || '',
+      ProductName: p.name || '',
+      ProductImage: p.image || '',
+    };
     if (variants.length === 0) {
-      // Product with no variants — one row, blank attribute/price cells
-      const row = {
-        Category: cat.name || '',
-        Subcategory: sub.name || p.subcategoryName || '',
-        ProductCode: p.code || '',
-        ProductName: p.name || '',
-        ProductImage: p.image || '',
-      };
+      const row = { ...base };
       for (const col of attrCols) row[col] = '';
-      row.Price = '';
-      row.SKU = '';
-      row.VariantImage = '';
-      row.isActive = p.isActive !== false;
-      sheetData.push(row);
+      row.Price = ''; row.SKU = ''; row.VariantImage = ''; row.isActive = p.isActive !== false;
+      prodRows.push(row);
     } else {
       for (const v of variants) {
-        const row = {
-          Category: cat.name || '',
-          Subcategory: sub.name || p.subcategoryName || '',
-          ProductCode: p.code || '',
-          ProductName: p.name || '',
-          ProductImage: p.image || '',
-        };
-        for (const col of attrCols) {
-          row[col] = v.combination?.[col] ?? '';
-        }
-        row.Price = v.price ?? '';
-        row.SKU = v.sku || '';
-        row.VariantImage = v.image || '';
-        row.isActive = v.isActive !== false;
-        sheetData.push(row);
+        const row = { ...base };
+        for (const col of attrCols) row[col] = v.combination?.[col] ?? '';
+        row.Price = v.price ?? ''; row.SKU = v.sku || ''; row.VariantImage = v.image || ''; row.isActive = v.isActive !== false;
+        prodRows.push(row);
       }
     }
   }
 
-  const worksheet = XLSX.utils.json_to_sheet(sheetData);
+  const toSheet = (rows) => XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{}]);
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'All Data');
+  XLSX.utils.book_append_sheet(workbook, toSheet(catRows), 'Categories');
+  XLSX.utils.book_append_sheet(workbook, toSheet(subRows), 'Subcategories');
+  XLSX.utils.book_append_sheet(workbook, toSheet(prodRows), 'Products');
   const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 
   return new NextResponse(buffer, {
@@ -831,176 +855,275 @@ async function handleExport() {
   });
 }
 
-// ============ EXCEL IMPORT HANDLER (unified all-in-one) ============
-// Single Excel file format:
-//   Fixed columns: Category* | Subcategory* | ProductCode* | ProductName* | ProductImage | Price* | SKU | VariantImage | isActive
-//   Dynamic columns: any other column = attribute name, cell value = attribute value for this variant row
-// Each row = one variant (SKU). Rows with same ProductCode belong to same product.
-// Categories and subcategories are auto-created if they don't exist.
+// ============ EXCEL IMPORT HANDLER (3-sheet workbook) ============
+// Expected sheets: "Categories", "Subcategories", "Products"
+// All validation runs in PASS 1 — if ANY error exists the entire import is aborted.
+// PASS 2 upserts in order: categories → subcategories → products.
+//
+// Categories sheet columns:   Code* | Name* | Description | Image | isActive
+// Subcategories sheet columns: Code* | Name* | CategoryCode* | Description | Image | isActive
+//   → CategoryCode must match a code in Categories sheet OR already exist in DB
+//   → If not found → error (no auto-create for subcategories)
+// Products sheet columns:     CategoryCode* | SubcategoryCode* | ProductCode* | ProductName* | ProductImage | [AttrCols] | Price | SKU | VariantImage | isActive
+//   → SubcategoryCode must match a code in Subcategories sheet OR already exist in DB
+//   → SubcategoryCode must belong to the CategoryCode
+//   → Dynamic columns (anything not in fixed set) = attribute name
 async function handleImport(req) {
   let formData;
-  try {
-    formData = await req.formData();
-  } catch {
-    return jsonResponse({ error: 'Failed to parse form data' }, 400);
-  }
+  try { formData = await req.formData(); }
+  catch { return jsonResponse({ error: 'Failed to parse form data' }, 400); }
 
   const file = formData.get('file');
   if (!file || typeof file.arrayBuffer !== 'function') {
     return jsonResponse({ error: 'No Excel file provided' }, 400);
   }
 
-  let rows;
+  let workbook;
   try {
     const buffer = await file.arrayBuffer();
-    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
-    if (!workbook.SheetNames.length) {
-      return jsonResponse({ error: 'Excel file has no sheets' }, 400);
-    }
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+    workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
+    if (!workbook.SheetNames.length) return jsonResponse({ error: 'Excel file has no sheets' }, 400);
   } catch (e) {
     return jsonResponse({ error: `Failed to parse file: ${e.message}` }, 400);
   }
 
-  if (!rows.length) {
-    return jsonResponse({ error: 'File has no data rows (is it empty or missing a header row?)' }, 400);
-  }
+  // Helper: parse a named sheet into normalized rows (case-trim cols, strip trailing *)
+  const parseSheet = (name) => {
+    const found = workbook.SheetNames.find(n => n.trim().toLowerCase() === name.toLowerCase());
+    if (!found) return null;
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[found], { defval: '' });
+    return rows.map(row => {
+      const n = {};
+      for (const [k, v] of Object.entries(row)) n[k.replace(/\s*\*\s*$/, '').trim()] = v;
+      return n;
+    });
+  };
 
-  // Normalize column names: strip trailing " *" and trim whitespace
-  rows = rows.map(row => {
-    const normalized = {};
-    for (const [key, val] of Object.entries(row)) {
-      normalized[key.replace(/\s*\*\s*$/, '').trim()] = val;
-    }
-    return normalized;
-  });
+  // Case-insensitive column getter
+  const getCol = (row, name) => {
+    const key = Object.keys(row).find(k => k.toLowerCase() === name.toLowerCase());
+    return key !== undefined ? String(row[key] ?? '').trim() : '';
+  };
 
-  // Fixed column names (case-insensitive lookup)
-  const FIXED_COLS = new Set(['category', 'subcategory', 'productcode', 'productname', 'productimage', 'price', 'sku', 'variantimage', 'isactive']);
-
-  // Detect attribute columns (all columns not in fixed set)
-  const allColNames = rows.length > 0 ? Object.keys(rows[0]) : [];
-  const attrColNames = allColNames.filter(c => !FIXED_COLS.has(c.toLowerCase()));
-
-  // Helper: parse isActive column — blank defaults to true
   const parseIsActive = (val) => {
     const s = String(val ?? '').trim().toLowerCase();
     if (!s) return true;
     return !['false', 'no', '0'].includes(s);
   };
 
-  // Case-insensitive column getter
-  const getCol = (row, name) => {
-    const key = Object.keys(row).find(k => k.toLowerCase() === name.toLowerCase());
-    return key !== undefined ? row[key] : '';
-  };
+  const catRows = parseSheet('Categories');
+  const subRows = parseSheet('Subcategories');
+  const prodRows = parseSheet('Products');
 
-  // ── PASS 1: Validate all rows ─────────────────────────────────────────────
+  if (!catRows && !subRows && !prodRows) {
+    return jsonResponse({ error: 'File must contain sheets named "Categories", "Subcategories", and "Products". Download the template first.' }, 400);
+  }
+
   const errors = [];
 
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
+  // ── PASS 1a: Validate Categories ─────────────────────────────────────────
+  const catCodesInFile = new Map(); // code.toUpperCase() → row index (for dup check)
+  for (let i = 0; i < (catRows || []).length; i++) {
+    const row = catRows[i];
     const rowNum = i + 2;
-    const categoryName = String(getCol(row, 'category') || '').trim();
-    const subcategoryName = String(getCol(row, 'subcategory') || '').trim();
-    const productCode = String(getCol(row, 'productcode') || '').trim().toUpperCase();
-    const productName = String(getCol(row, 'productname') || '').trim();
-    const priceRaw = String(getCol(row, 'price') || '').trim();
+    const code = getCol(row, 'code').toUpperCase();
+    const name = getCol(row, 'name');
+    if (!code) errors.push({ sheet: 'Categories', row: rowNum, column: 'Code', message: 'Code is required' });
+    else if (catCodesInFile.has(code)) errors.push({ sheet: 'Categories', row: rowNum, column: 'Code', message: `Duplicate code "${code}" (first seen at row ${catCodesInFile.get(code) + 2})` });
+    else catCodesInFile.set(code, i);
+    if (!name) errors.push({ sheet: 'Categories', row: rowNum, column: 'Name', message: 'Name is required' });
+  }
 
-    if (!categoryName) errors.push({ row: rowNum, column: 'Category', message: 'Category is required' });
-    if (!subcategoryName) errors.push({ row: rowNum, column: 'Subcategory', message: 'Subcategory is required' });
-    if (!productCode) errors.push({ row: rowNum, column: 'ProductCode', message: 'ProductCode is required' });
-    if (!productName) errors.push({ row: rowNum, column: 'ProductName', message: 'ProductName is required' });
+  // ── PASS 1b: Validate Subcategories ──────────────────────────────────────
+  const subCodesInFile = new Map();
+  for (let i = 0; i < (subRows || []).length; i++) {
+    const row = subRows[i];
+    const rowNum = i + 2;
+    const code = getCol(row, 'code').toUpperCase();
+    const name = getCol(row, 'name');
+    const catCode = getCol(row, 'categorycode').toUpperCase();
+    if (!code) errors.push({ sheet: 'Subcategories', row: rowNum, column: 'Code', message: 'Code is required' });
+    else if (subCodesInFile.has(code)) errors.push({ sheet: 'Subcategories', row: rowNum, column: 'Code', message: `Duplicate code "${code}" (first seen at row ${subCodesInFile.get(code) + 2})` });
+    else subCodesInFile.set(code, i);
+    if (!name) errors.push({ sheet: 'Subcategories', row: rowNum, column: 'Name', message: 'Name is required' });
+    if (!catCode) errors.push({ sheet: 'Subcategories', row: rowNum, column: 'CategoryCode', message: 'CategoryCode is required' });
+    // CategoryCode validity checked in pass 2 (needs DB lookup too)
+  }
+
+  // ── PASS 1c: Validate Products ────────────────────────────────────────────
+  const FIXED_PROD_COLS = new Set(['categorycode', 'subcategorycode', 'productcode', 'productname', 'productimage', 'price', 'sku', 'variantimage', 'isactive']);
+  const prodColNames = (prodRows || []).length > 0 ? Object.keys(prodRows[0]) : [];
+  const attrColNames = prodColNames.filter(c => !FIXED_PROD_COLS.has(c.toLowerCase()));
+
+  for (let i = 0; i < (prodRows || []).length; i++) {
+    const row = prodRows[i];
+    const rowNum = i + 2;
+    const catCode = getCol(row, 'categorycode');
+    const subCode = getCol(row, 'subcategorycode');
+    const productCode = getCol(row, 'productcode');
+    const productName = getCol(row, 'productname');
+    const priceRaw = getCol(row, 'price');
+    if (!catCode) errors.push({ sheet: 'Products', row: rowNum, column: 'CategoryCode', message: 'CategoryCode is required' });
+    if (!subCode) errors.push({ sheet: 'Products', row: rowNum, column: 'SubcategoryCode', message: 'SubcategoryCode is required' });
+    if (!productCode) errors.push({ sheet: 'Products', row: rowNum, column: 'ProductCode', message: 'ProductCode is required' });
+    if (!productName) errors.push({ sheet: 'Products', row: rowNum, column: 'ProductName', message: 'ProductName is required' });
     if (priceRaw !== '') {
-      const price = parseFloat(priceRaw);
-      if (isNaN(price) || price < 0) {
-        errors.push({ row: rowNum, column: 'Price', message: 'Price must be a valid non-negative number' });
-      }
+      const p = parseFloat(priceRaw);
+      if (isNaN(p) || p < 0) errors.push({ sheet: 'Products', row: rowNum, column: 'Price', message: 'Price must be a valid non-negative number' });
     }
   }
 
+  // Abort immediately if any structural errors exist
   if (errors.length > 0) {
-    return jsonResponse({ success: false, created: 0, updated: 0, failed: rows.length, total: rows.length, errors }, 422);
+    const total = (catRows?.length || 0) + (subRows?.length || 0) + (prodRows?.length || 0);
+    return jsonResponse({ success: false, created: 0, updated: 0, failed: errors.length, total, errors }, 422);
   }
 
-  // ── PASS 2: Group rows by ProductCode, build product objects ──────────────
-  const productGroups = new Map(); // productCode → { categoryName, subcategoryName, productName, productImage, isActive, variants[] }
-
-  for (const row of rows) {
-    const categoryName = String(getCol(row, 'category') || '').trim();
-    const subcategoryName = String(getCol(row, 'subcategory') || '').trim();
-    const productCode = String(getCol(row, 'productcode') || '').trim().toUpperCase();
-    const productName = String(getCol(row, 'productname') || '').trim();
-    const productImage = String(getCol(row, 'productimage') || '').trim() || null;
-    const priceRaw = String(getCol(row, 'price') || '').trim();
-    const price = priceRaw !== '' ? parseFloat(priceRaw) : null;
-    const sku = String(getCol(row, 'sku') || '').trim() || null;
-    const variantImage = String(getCol(row, 'variantimage') || '').trim() || null;
-    const isActive = parseIsActive(getCol(row, 'isactive'));
-
-    if (!productGroups.has(productCode)) {
-      productGroups.set(productCode, {
-        categoryName,
-        subcategoryName,
-        productName,
-        productImage,
-        isActive,
-        variants: [],
-      });
-    }
-
-    const group = productGroups.get(productCode);
-    // Only add as variant if Price is provided (a row without price = product-level row only)
-    if (price !== null) {
-      const combination = {};
-      for (const attrCol of attrColNames) {
-        const val = String(row[attrCol] || '').trim();
-        if (val) combination[attrCol] = val;
-      }
-      group.variants.push({ combination, price, sku, image: variantImage, isActive });
-    }
-    // Use latest productImage if provided
-    if (productImage) group.productImage = productImage;
-  }
-
-  // ── PASS 3: Upsert categories, subcategories, products ───────────────────
+  // ── PASS 2: Load DB state ─────────────────────────────────────────────────
   const now = new Date().toISOString();
   const catCol = await getCollection('categories');
   const subCol = await getCollection('subcategories');
   const prodCol = await getCollection('products');
 
-  const allCats = await catCol.find({}).toArray();
-  const catByName = new Map(allCats.map(c => [c.name.toLowerCase(), c]));
+  const allExistingCats = await catCol.find({}).toArray();
+  const catByCode = new Map(allExistingCats.filter(c => c.code).map(c => [c.code.toUpperCase(), c]));
 
-  const allSubs = await subCol.find({}).toArray();
-  const subByKey = new Map(allSubs.map(s => [`${s.categoryId}:${s.name.toLowerCase()}`, s]));
+  const allExistingSubs = await subCol.find({}).toArray();
+  const subByCode = new Map(allExistingSubs.filter(s => s.code).map(s => [s.code.toUpperCase(), s]));
 
-  const allProds = await prodCol.find({}).toArray();
-  const prodByCode = new Map(allProds.filter(p => p.code).map(p => [p.code.toUpperCase(), p]));
+  const allExistingProds = await prodCol.find({}).toArray();
+  const prodByCode = new Map(allExistingProds.filter(p => p.code).map(p => [p.code.toUpperCase(), p]));
 
+  // ── PASS 2a: Validate sub CategoryCodes & prod SubcategoryCodes against DB+file ──
+  const pass2Errors = [];
+
+  for (let i = 0; i < (subRows || []).length; i++) {
+    const catCode = getCol(subRows[i], 'categorycode').toUpperCase();
+    if (!catCode) continue;
+    const inFile = catCodesInFile.has(catCode);
+    const inDB = catByCode.has(catCode);
+    if (!inFile && !inDB) {
+      pass2Errors.push({ sheet: 'Subcategories', row: i + 2, column: 'CategoryCode', message: `Category with code "${catCode}" not found in the Categories sheet or database` });
+    }
+  }
+
+  // Build a merged subByCode map (file codes + DB) for product validation
+  const allSubCodes = new Map(subByCode); // will be augmented during upsert
+  for (const row of (subRows || [])) {
+    const code = getCol(row, 'code').toUpperCase();
+    if (code && !allSubCodes.has(code)) allSubCodes.set(code, { _pending: true });
+  }
+
+  for (let i = 0; i < (prodRows || []).length; i++) {
+    const row = prodRows[i];
+    const catCode = getCol(row, 'categorycode').toUpperCase();
+    const subCode = getCol(row, 'subcategorycode').toUpperCase();
+    if (!subCode || !catCode) continue;
+
+    // SubcategoryCode must resolve
+    const subInFile = subCodesInFile.has(subCode);
+    const subInDB = subByCode.has(subCode);
+    if (!subInFile && !subInDB) {
+      pass2Errors.push({ sheet: 'Products', row: i + 2, column: 'SubcategoryCode', message: `Subcategory with code "${subCode}" not found in the Subcategories sheet or database` });
+      continue;
+    }
+
+    // If it's in DB, validate it belongs to the given CategoryCode
+    if (subInDB && !subInFile) {
+      const sub = subByCode.get(subCode);
+      const cat = catByCode.get(catCode) || allExistingCats.find(c => c.code?.toUpperCase() === catCode);
+      if (cat && sub.categoryId !== cat.id) {
+        pass2Errors.push({ sheet: 'Products', row: i + 2, column: 'SubcategoryCode', message: `Subcategory "${subCode}" does not belong to category "${catCode}"` });
+      }
+    }
+  }
+
+  if (pass2Errors.length > 0) {
+    const total = (catRows?.length || 0) + (subRows?.length || 0) + (prodRows?.length || 0);
+    return jsonResponse({ success: false, created: 0, updated: 0, failed: pass2Errors.length, total, errors: pass2Errors }, 422);
+  }
+
+  // ── PASS 3: Upsert categories ─────────────────────────────────────────────
   let created = 0, updated = 0;
 
+  for (const row of (catRows || [])) {
+    const code = getCol(row, 'code').toUpperCase();
+    const name = getCol(row, 'name');
+    if (!code || !name) continue;
+    const description = getCol(row, 'description');
+    const image = getCol(row, 'image') || null;
+    const isActive = parseIsActive(getCol(row, 'isactive'));
+    const existing = catByCode.get(code);
+    if (existing) {
+      await catCol.updateOne({ id: existing.id }, { $set: { name, description, image, isActive, updatedAt: now } });
+      catByCode.set(code, { ...existing, name, description, image, isActive });
+      updated++;
+    } else {
+      const newCat = { id: uuidv4(), code, name, description, image, isActive, createdAt: now };
+      await catCol.insertOne(newCat);
+      catByCode.set(code, newCat);
+      created++;
+    }
+  }
+
+  // ── PASS 4: Upsert subcategories ──────────────────────────────────────────
+  for (const row of (subRows || [])) {
+    const code = getCol(row, 'code').toUpperCase();
+    const name = getCol(row, 'name');
+    const catCode = getCol(row, 'categorycode').toUpperCase();
+    if (!code || !name || !catCode) continue;
+    const description = getCol(row, 'description');
+    const image = getCol(row, 'image') || null;
+    const isActive = parseIsActive(getCol(row, 'isactive'));
+    const cat = catByCode.get(catCode);
+    if (!cat) continue; // already caught in validation
+    const existing = subByCode.get(code);
+    if (existing) {
+      await subCol.updateOne({ id: existing.id }, { $set: { name, description, image, isActive, categoryId: cat.id, categoryName: cat.name, updatedAt: now } });
+      subByCode.set(code, { ...existing, name, description, image, isActive, categoryId: cat.id, categoryName: cat.name });
+      updated++;
+    } else {
+      const newSub = { id: uuidv4(), code, name, description, image, categoryId: cat.id, categoryName: cat.name, isActive, createdAt: now };
+      await subCol.insertOne(newSub);
+      subByCode.set(code, newSub);
+      created++;
+    }
+  }
+
+  // ── PASS 5: Upsert products ───────────────────────────────────────────────
+  // Group product rows by ProductCode
+  const productGroups = new Map();
+  for (const row of (prodRows || [])) {
+    const productCode = getCol(row, 'productcode').toUpperCase();
+    const subCode = getCol(row, 'subcategorycode').toUpperCase();
+    const productName = getCol(row, 'productname');
+    const productImage = getCol(row, 'productimage') || null;
+    const priceRaw = getCol(row, 'price');
+    const price = priceRaw !== '' ? parseFloat(priceRaw) : null;
+    const sku = getCol(row, 'sku') || null;
+    const variantImage = getCol(row, 'variantimage') || null;
+    const isActive = parseIsActive(getCol(row, 'isactive'));
+    if (!productCode) continue;
+    if (!productGroups.has(productCode)) {
+      productGroups.set(productCode, { subCode, productName, productImage, isActive, variants: [] });
+    }
+    const group = productGroups.get(productCode);
+    if (productImage) group.productImage = productImage;
+    if (price !== null) {
+      const combination = {};
+      for (const attrCol of attrColNames) {
+        const val = String(row[attrCol] ?? '').trim();
+        if (val) combination[attrCol] = val;
+      }
+      group.variants.push({ combination, price, sku, image: variantImage, isActive });
+    }
+  }
+
   for (const [productCode, group] of productGroups.entries()) {
-    // Upsert category
-    let cat = catByName.get(group.categoryName.toLowerCase());
-    if (!cat) {
-      cat = { id: uuidv4(), code: `CAT-${uuidv4().slice(0, 6).toUpperCase()}`, name: group.categoryName, isActive: true, createdAt: now };
-      await catCol.insertOne(cat);
-      catByName.set(group.categoryName.toLowerCase(), cat);
-    }
+    const sub = subByCode.get(group.subCode);
+    if (!sub) continue; // validated above
 
-    // Upsert subcategory
-    const subKey = `${cat.id}:${group.subcategoryName.toLowerCase()}`;
-    let sub = subByKey.get(subKey);
-    if (!sub) {
-      sub = { id: uuidv4(), code: `SUB-${uuidv4().slice(0, 6).toUpperCase()}`, categoryId: cat.id, categoryName: cat.name, name: group.subcategoryName, isActive: true, createdAt: now };
-      await subCol.insertOne(sub);
-      subByKey.set(subKey, sub);
-    }
-
-    // Build attributes from variants
-    const attrMap = new Map(); // attrName → Set of values
+    const attrMap = new Map();
     for (const v of group.variants) {
       for (const [k, val] of Object.entries(v.combination)) {
         if (!attrMap.has(k)) attrMap.set(k, new Set());
@@ -1009,46 +1132,33 @@ async function handleImport(req) {
     }
     const attributes = [...attrMap.entries()].map(([name, valSet]) => ({ name, values: [...valSet] }));
 
-    // Upsert product
     const existingProd = prodByCode.get(productCode);
     if (existingProd) {
-      // Merge variants: preserve IDs for matching combinations
       const mergedVariants = group.variants.map(v => {
-        const match = existingProd.variants?.find(ev =>
-          ev.combination && JSON.stringify(ev.combination) === JSON.stringify(v.combination)
-        );
+        const match = existingProd.variants?.find(ev => ev.combination && JSON.stringify(ev.combination) === JSON.stringify(v.combination));
         return { ...v, id: match?.id || uuidv4() };
       });
       await prodCol.updateOne(
         { id: existingProd.id },
-        { $set: { name: group.productName, image: group.productImage, attributes, variants: mergedVariants, subcategoryId: sub.id, subcategoryName: sub.name, updatedAt: now } }
+        { $set: { name: group.productName, image: group.productImage, attributes, variants: mergedVariants, subcategoryId: sub.id, subcategoryName: sub.name, isActive: group.isActive, updatedAt: now } }
       );
       updated++;
     } else {
-      const newProd = {
-        id: uuidv4(),
-        code: productCode,
-        name: group.productName,
-        image: group.productImage,
-        subcategoryId: sub.id,
-        subcategoryName: sub.name,
-        attributes,
+      await prodCol.insertOne({
+        id: uuidv4(), code: productCode, name: group.productName, image: group.productImage,
+        subcategoryId: sub.id, subcategoryName: sub.name, attributes,
         variants: group.variants.map(v => ({ ...v, id: uuidv4() })),
-        isActive: group.isActive,
-        createdAt: now,
-      };
-      await prodCol.insertOne(newProd);
+        isActive: group.isActive, createdAt: now,
+      });
       created++;
     }
   }
 
   return jsonResponse({
-    success: true,
-    created,
-    updated,
-    failed: 0,
-    total: productGroups.size,
+    success: true, created, updated, failed: 0,
+    total: (catRows?.length || 0) + (subRows?.length || 0) + productGroups.size,
     errors: [],
+    details: { categories: catRows?.length || 0, subcategories: subRows?.length || 0, products: productGroups.size },
   });
 }
 
@@ -1395,11 +1505,17 @@ export async function DELETE(request, { params }) {
       return handleDeleteProduct(path[1]);
     }
 
+    if (path[0] === 'orders' && path[1]) {
+      const authErr = await requireAdmin(request);
+      if (authErr) return authErr;
+      return handleDeleteOrder(path[1]);
+    }
+
     if (path[0] === 'cart') {
       const userId = searchParams.get('userId');
       return handleClearCart(userId);
     }
-    
+
     return jsonResponse({ error: 'Not found' }, 404);
   } catch (error) {
     console.error('API Error:', error);

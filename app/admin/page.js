@@ -216,6 +216,15 @@ export default function AdminPage() {
     } catch { toast.error('Failed to update order'); }
   };
 
+  const handleDeleteOrder = async (order) => {
+    if (!confirm(`Permanently delete order ${order.orderNumber}?\n\nThis will also delete all status history. This cannot be undone.`)) return;
+    try {
+      await api.delete(`/orders/${order.id}`);
+      setOrders(prev => prev.filter(o => o.id !== order.id));
+      toast.success('Order deleted');
+    } catch { toast.error('Failed to delete order'); }
+  };
+
   const handleViewHistory = async (order, e) => {
     e?.stopPropagation();
     setHistoryOrder(order);
@@ -903,6 +912,9 @@ export default function AdminPage() {
                           <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Status history" onClick={(e) => handleViewHistory(order, e)}>
                             <Clock className="w-4 h-4 text-muted-foreground" />
                           </Button>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Delete order" onClick={() => handleDeleteOrder(order)}>
+                            <Trash2 className="w-4 h-4 text-destructive" />
+                          </Button>
                           <Select value={order.status} onValueChange={(v) => handleUpdateOrder(order.id, v)}>
                             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
                             <SelectContent>
@@ -1479,7 +1491,7 @@ export default function AdminPage() {
 
       {/* Product Modal */}
       <Dialog open={showProductModal} onOpenChange={setShowProductModal}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto overflow-x-hidden">
           <DialogHeader>
             <DialogTitle>{editingProduct ? 'Edit Product' : 'Add Product'}</DialogTitle>
           </DialogHeader>
@@ -1531,9 +1543,9 @@ export default function AdminPage() {
               <p className="text-xs text-muted-foreground">Define the axes for your variants (e.g. Color, Size). Values are comma-separated.</p>
               {productForm.attributes.map((attr, i) => (
                 <div key={i} className="flex gap-2 items-center">
-                  <Input className="w-36 shrink-0" placeholder="Name (e.g. Color)" value={attr.name}
+                  <Input className="w-28 sm:w-36 shrink-0 text-sm" placeholder="Name" value={attr.name}
                     onChange={(e) => updateAttribute(i, 'name', e.target.value)} />
-                  <Input className="flex-1" placeholder="Values (e.g. Blue, Orange, Black)" value={attr.values}
+                  <Input className="flex-1 min-w-0 text-sm" placeholder="Values (comma-separated)" value={attr.values}
                     onChange={(e) => updateAttribute(i, 'values', e.target.value)} />
                   {productForm.attributes.length > 1 && (
                     <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-destructive" onClick={() => removeAttribute(i)}>
@@ -1544,79 +1556,91 @@ export default function AdminPage() {
               ))}
             </div>
 
-            {/* Variants Table */}
+            {/* Variants Cards */}
             <div className="space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <Label className="font-semibold">Variants (SKUs) *</Label>
-                <div className="flex gap-2">
+                <div className="flex gap-2 flex-wrap">
                   <Button type="button" variant="outline" size="sm" onClick={generateAllCombinations}>
-                    Generate All Combinations
+                    Generate All
                   </Button>
                   <Button type="button" variant="outline" size="sm" onClick={addVariantRow}>
                     <Plus className="w-3 h-3 mr-1" /> Add Row
                   </Button>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground">Each row is one purchasable SKU. Fill in the attribute values, price, and optional SKU/image.</p>
-              <div className="overflow-x-auto border rounded-lg">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/50">
-                    <tr>
-                      {productForm.attributes.filter(a => a.name.trim()).map((a, i) => (
-                        <th key={i} className="text-left px-3 py-2 font-medium whitespace-nowrap">{a.name}</th>
-                      ))}
-                      <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Price (₹) *</th>
-                      <th className="text-left px-3 py-2 font-medium whitespace-nowrap">SKU</th>
-                      <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Image URL</th>
-                      <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Active</th>
-                      <th className="px-3 py-2" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {productForm.variants.map((variant, i) => (
-                      <tr key={i} className="border-t">
-                        {productForm.attributes.filter(a => a.name.trim()).map((a, ai) => (
-                          <td key={ai} className="px-2 py-1.5">
-                            <Input className="h-8 min-w-[80px] text-xs" placeholder={a.name}
-                              value={variant.combination?.[a.name] || ''}
-                              onChange={(e) => updateVariantCombination(i, a.name, e.target.value)} />
-                          </td>
-                        ))}
-                        <td className="px-2 py-1.5">
-                          <Input type="number" className="h-8 w-24 text-xs" placeholder="0" value={variant.price}
-                            onChange={(e) => updateVariantRow(i, 'price', e.target.value)} />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <Input className="h-8 w-28 text-xs font-mono" placeholder="SKU-001" value={variant.sku}
-                            onChange={(e) => updateVariantRow(i, 'sku', e.target.value.toUpperCase())} />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <div className="flex items-center gap-1">
-                            <Input className="h-8 w-36 text-xs" placeholder="https://..." value={variant.image}
-                              onChange={(e) => updateVariantRow(i, 'image', e.target.value)} />
-                            {variant.image && (
-                              <div className="w-7 h-7 rounded border overflow-hidden flex-shrink-0">
-                                <img src={variant.image} alt="" className="w-full h-full object-cover" />
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-3 py-1.5">
+              <p className="text-xs text-muted-foreground">Each card is one purchasable SKU. Set attribute values, price, and optional SKU/image.</p>
+              <div className="space-y-2">
+                {productForm.variants.map((variant, i) => (
+                  <div key={i} className="border rounded-lg p-3 space-y-3 bg-muted/20">
+                    {/* Card header: label + active toggle + delete */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Variant {i + 1}
+                        {Object.values(variant.combination || {}).filter(Boolean).length > 0 && (
+                          <span className="ml-1 text-foreground font-semibold">
+                            · {Object.values(variant.combination).filter(Boolean).join(' / ')}
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <div className="flex items-center gap-1.5">
                           <Switch checked={variant.isActive !== false}
                             onCheckedChange={(v) => updateVariantRow(i, 'isActive', v)} />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          {productForm.variants.length > 1 && (
-                            <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-destructive"
-                              onClick={() => removeVariantRow(i)}>
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                          <span className="text-xs text-muted-foreground hidden sm:inline">Active</span>
+                        </div>
+                        {productForm.variants.length > 1 && (
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-destructive"
+                            onClick={() => removeVariantRow(i)}>
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Attribute value inputs */}
+                    {productForm.attributes.filter(a => a.name.trim()).length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {productForm.attributes.filter(a => a.name.trim()).map((a, ai) => (
+                          <div key={ai} className="space-y-1">
+                            <Label className="text-xs">{a.name}</Label>
+                            <Input className="h-8 text-xs" placeholder={`e.g. ${a.values.split(',')[0]?.trim() || a.name}`}
+                              value={variant.combination?.[a.name] || ''}
+                              onChange={(e) => updateVariantCombination(i, a.name, e.target.value)} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Price + SKU */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-xs">Price (₹) *</Label>
+                        <Input type="number" className="h-8 text-xs" placeholder="0" value={variant.price}
+                          onChange={(e) => updateVariantRow(i, 'price', e.target.value)} />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">SKU</Label>
+                        <Input className="h-8 text-xs font-mono" placeholder="SKU-001" value={variant.sku}
+                          onChange={(e) => updateVariantRow(i, 'sku', e.target.value.toUpperCase())} />
+                      </div>
+                    </div>
+
+                    {/* Variant image */}
+                    <div className="space-y-1">
+                      <Label className="text-xs">Variant Image URL</Label>
+                      <div className="flex gap-2">
+                        <Input className="h-8 text-xs flex-1 min-w-0" placeholder="https://..." value={variant.image}
+                          onChange={(e) => updateVariantRow(i, 'image', e.target.value)} />
+                        {variant.image && (
+                          <div className="w-8 h-8 rounded border overflow-hidden flex-shrink-0">
+                            <img src={variant.image} alt="" className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -1773,14 +1797,14 @@ export default function AdminPage() {
 
       {/* Import Results Modal */}
       <Dialog open={showImportResults} onOpenChange={setShowImportResults}>
-        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <FileSpreadsheet className="w-5 h-5" />
-              Import Results — {importResults?.type}
+              Import Results
             </DialogTitle>
             <DialogDescription>
-              {importResults?.total} row{importResults?.total !== 1 ? 's' : ''} processed
+              {importResults?.total} record{importResults?.total !== 1 ? 's' : ''} processed
             </DialogDescription>
           </DialogHeader>
 
@@ -1811,26 +1835,46 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* Error table */}
+              {/* Per-sheet breakdown (success only) */}
+              {importResults.errors?.length === 0 && importResults.details && (
+                <div className="grid grid-cols-3 gap-2 text-center text-xs text-muted-foreground">
+                  <div className="p-2 border rounded">
+                    <p className="font-semibold text-foreground">{importResults.details.categories}</p>
+                    <p>Categories rows</p>
+                  </div>
+                  <div className="p-2 border rounded">
+                    <p className="font-semibold text-foreground">{importResults.details.subcategories}</p>
+                    <p>Subcategory rows</p>
+                  </div>
+                  <div className="p-2 border rounded">
+                    <p className="font-semibold text-foreground">{importResults.details.products}</p>
+                    <p>Product codes</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Error table — shows sheet + row + column + message */}
               {importResults.errors?.length > 0 && (
                 <div>
                   <p className="text-sm font-semibold text-destructive mb-2">
-                    {importResults.errors.length} error{importResults.errors.length !== 1 ? 's' : ''} found — entire import was skipped. Fix all errors and re-upload.
+                    {importResults.errors.length} error{importResults.errors.length !== 1 ? 's' : ''} found — nothing was imported. Fix all errors and re-upload.
                   </p>
-                  <div className="border rounded-lg overflow-hidden max-h-60 overflow-y-auto">
+                  <div className="border rounded-lg overflow-hidden max-h-64 overflow-y-auto">
                     <table className="w-full text-sm">
                       <thead className="bg-muted sticky top-0">
                         <tr>
-                          <th className="text-left px-3 py-2 font-medium w-16">Row</th>
-                          <th className="text-left px-3 py-2 font-medium w-32">Column</th>
+                          <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Sheet</th>
+                          <th className="text-left px-3 py-2 font-medium w-12">Row</th>
+                          <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Column</th>
                           <th className="text-left px-3 py-2 font-medium">Error</th>
                         </tr>
                       </thead>
                       <tbody>
                         {importResults.errors.map((err, idx) => (
                           <tr key={idx} className="border-t">
+                            <td className="px-3 py-2 font-medium text-primary whitespace-nowrap">{err.sheet || '—'}</td>
                             <td className="px-3 py-2 text-muted-foreground font-mono">{err.row}</td>
-                            <td className="px-3 py-2 font-mono text-orange-600">{err.column}</td>
+                            <td className="px-3 py-2 font-mono text-orange-600 whitespace-nowrap">{err.column}</td>
                             <td className="px-3 py-2 text-destructive">{err.message}</td>
                           </tr>
                         ))}
@@ -1843,7 +1887,7 @@ export default function AdminPage() {
               {importResults.errors?.length === 0 && (
                 <div className="flex items-center gap-2 p-3 bg-green-50 rounded-lg text-green-700">
                   <CheckCircle className="w-4 h-4" />
-                  <span className="text-sm font-medium">All rows imported successfully!</span>
+                  <span className="text-sm font-medium">Import completed successfully!</span>
                 </div>
               )}
             </div>
@@ -1953,6 +1997,23 @@ export default function AdminPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Excel Upload Processing Overlay */}
+      {uploadLoading && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl p-8 flex flex-col items-center gap-4 max-w-xs w-full mx-4">
+            <div className="relative w-16 h-16">
+              <div className="absolute inset-0 rounded-full border-4 border-muted" />
+              <div className="absolute inset-0 rounded-full border-4 border-primary border-t-transparent animate-spin" />
+              <FileSpreadsheet className="absolute inset-0 m-auto w-6 h-6 text-primary" />
+            </div>
+            <div className="text-center">
+              <p className="font-semibold text-base">Processing Excel file…</p>
+              <p className="text-sm text-muted-foreground mt-1">Validating and importing all data. This may take a moment.</p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
