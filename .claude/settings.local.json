@@ -4,7 +4,8 @@
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(ls:*)",
-      "Bash(tail:*\\\\)"
+      "WebFetch(domain:order.sdlm.co.in)",
+      "Bash(tail:*)"
     ]
   }
 }
