@@ -629,13 +629,14 @@ function ProductPage({ subcategory, category, onBack }) {
         </div>
       )}
 
-      {/* Product Detail Modal with Amazon-style variant selector */}
+      {/* Product Detail Modal — full-screen on mobile, centered on desktop */}
       <Dialog open={!!selectedProduct} onOpenChange={() => setSelectedProduct(null)}>
-        <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto p-0">
+        <DialogContent className="p-0 sm:max-w-lg max-sm:!inset-0 max-sm:!translate-x-0 max-sm:!translate-y-0 max-sm:!max-w-none max-sm:!w-screen max-sm:!h-dvh max-sm:!max-h-none max-sm:!rounded-none sm:max-h-[90vh] sm:overflow-hidden">
           {selectedProduct && (
-            <>
-              {/* Product image */}
-              <div className="relative aspect-square sm:aspect-video bg-muted overflow-hidden rounded-t-lg">
+            <div className="flex flex-col">
+
+              {/* Image — fixed, never scrolls away */}
+              <div className="relative h-44 sm:h-56 bg-muted overflow-hidden flex-shrink-0 rounded-t-none sm:rounded-t-lg">
                 <img
                   src={displayImage}
                   alt={selectedProduct.name}
@@ -648,15 +649,16 @@ function ProductPage({ subcategory, category, onBack }) {
                 )}
               </div>
 
-              <div className="p-4 sm:p-5 space-y-4">
+              {/* Scrollable content — variants always reachable */}
+              <div className="overflow-y-auto p-4 sm:p-5 space-y-3 max-h-[55dvh] sm:max-h-[52vh]">
                 <div>
-                  <h2 className="text-lg font-bold leading-tight">{selectedProduct.name}</h2>
+                  <h2 className="text-base sm:text-lg font-bold leading-tight">{selectedProduct.name}</h2>
                   {selectedProduct.description && (
                     <p className="text-sm text-muted-foreground mt-1">{selectedProduct.description}</p>
                   )}
                 </div>
 
-                {/* Price display — updates as variant is selected */}
+                {/* Price — updates when variant selected */}
                 <div className="flex items-baseline gap-2">
                   {selectedVariant ? (
                     <span className="text-2xl font-bold text-primary">₹{selectedVariant.price}</span>
@@ -666,26 +668,24 @@ function ProductPage({ subcategory, category, onBack }) {
                       <span className="text-2xl font-bold text-primary">₹{getMinPrice(selectedProduct)}</span>
                     </>
                   )}
-                  {selectedVariant && (
-                    <span className="text-sm text-muted-foreground">per unit</span>
-                  )}
+                  {selectedVariant && <span className="text-sm text-muted-foreground">per unit</span>}
                 </div>
 
-                {/* Amazon-style attribute selectors */}
+                {/* Variant selector */}
                 <ProductVariantSelector
                   product={selectedProduct}
                   selectedAttributes={selectedAttributes}
                   onSelectAttribute={handleSelectAttribute}
                 />
 
-                {/* Show selection status */}
+                {/* Prompt to select */}
                 {(selectedProduct.attributes || []).length > 0 && !selectedVariant && (
                   <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-3 py-2">
                     Select all options above to add to cart
                   </p>
                 )}
 
-                {/* Selected variant info */}
+                {/* Selected variant confirmation */}
                 {selectedVariant && (
                   <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
                     <p className="font-medium text-green-800">
@@ -697,53 +697,40 @@ function ProductPage({ subcategory, category, onBack }) {
                   </div>
                 )}
 
-                {/* Quantity selector */}
+                {/* Quantity + Total — combined into one compact row */}
                 {selectedVariant && (
-                  <div>
-                    <Label className="text-sm font-semibold mb-2 block">Quantity</Label>
-                    <div className="flex items-center gap-3">
-                      <Button variant="outline" size="icon" className="h-9 w-9"
-                        onClick={() => setQuantity(Math.max(1, quantity - 1))}>
-                        <Minus className="w-4 h-4" />
-                      </Button>
-                      <span className="text-xl font-bold w-10 text-center">{quantity}</span>
-                      <Button variant="outline" size="icon" className="h-9 w-9"
-                        onClick={() => setQuantity(quantity + 1)}>
-                        <Plus className="w-4 h-4" />
-                      </Button>
+                  <div className="flex items-center justify-between gap-4 p-3 bg-primary/5 rounded-lg border border-primary/20">
+                    <div>
+                      <p className="text-xs text-muted-foreground mb-1.5">Quantity</p>
+                      <div className="flex items-center gap-2">
+                        <Button variant="outline" size="icon" className="h-8 w-8"
+                          onClick={() => setQuantity(Math.max(1, quantity - 1))}>
+                          <Minus className="w-3 h-3" />
+                        </Button>
+                        <span className="text-lg font-bold w-8 text-center">{quantity}</span>
+                        <Button variant="outline" size="icon" className="h-8 w-8"
+                          onClick={() => setQuantity(quantity + 1)}>
+                          <Plus className="w-3 h-3" />
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs text-muted-foreground mb-1">Total</p>
+                      <p className="text-xl font-bold text-primary">₹{selectedVariant.price * quantity}</p>
                     </div>
                   </div>
                 )}
-
-                {/* Order summary */}
-                {selectedVariant && (
-                  <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">Price per unit</span>
-                      <span>₹{selectedVariant.price}</span>
-                    </div>
-                    <div className="flex justify-between text-sm mt-1">
-                      <span className="text-muted-foreground">Quantity</span>
-                      <span>× {quantity}</span>
-                    </div>
-                    <Separator className="my-2" />
-                    <div className="flex justify-between font-bold">
-                      <span>Total</span>
-                      <span className="text-primary text-lg">₹{selectedVariant.price * quantity}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Actions */}
-                <div className="flex gap-2 pt-1">
-                  <Button variant="outline" className="flex-1" onClick={() => setSelectedProduct(null)}>Cancel</Button>
-                  <Button className="flex-1" onClick={handleAddToCart} disabled={!selectedVariant}>
-                    <ShoppingCart className="w-4 h-4 mr-2" />
-                    Add to Cart
-                  </Button>
-                </div>
               </div>
-            </>
+
+              {/* Sticky bottom actions — always visible */}
+              <div className="flex gap-2 p-4 border-t bg-white flex-shrink-0">
+                <Button variant="outline" className="flex-1 h-11" onClick={() => setSelectedProduct(null)}>Cancel</Button>
+                <Button className="flex-1 h-11" onClick={handleAddToCart} disabled={!selectedVariant}>
+                  <ShoppingCart className="w-4 h-4 mr-2" />
+                  Add to Cart
+                </Button>
+              </div>
+            </div>
           )}
         </DialogContent>
       </Dialog>
