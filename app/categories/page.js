@@ -225,14 +225,14 @@ function CategoryPage({ onSelectCategory }) {
         <div className="flex items-center gap-1 bg-muted rounded-lg p-1">
           <button
             onClick={() => toggleView('grid')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            className={`p-2.5 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
             aria-label="Grid view"
           >
             <LayoutGrid className="w-4 h-4" />
           </button>
           <button
             onClick={() => toggleView('list')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            className={`p-2.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
             aria-label="List view"
           >
             <List className="w-4 h-4" />
@@ -244,7 +244,7 @@ function CategoryPage({ onSelectCategory }) {
         <div className="relative w-full rounded-xl overflow-hidden shadow-md mb-4 bg-white border">
           <button
             onClick={() => setBannerDismissed(true)}
-            className="absolute top-2 right-2 z-10 bg-black/40 hover:bg-black/60 text-white rounded-full p-1"
+            className="absolute top-2 right-2 z-10 bg-black/40 hover:bg-black/60 text-white rounded-full h-8 w-8 flex items-center justify-center"
             aria-label="Dismiss banner"
           >
             <X size={16} />
@@ -367,14 +367,14 @@ function SubcategoryPage({ category, onSelectSubcategory, onBack }) {
         <div className="flex items-center gap-1 bg-muted rounded-lg p-1">
           <button
             onClick={() => toggleView('grid')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            className={`p-2.5 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
             aria-label="Grid view"
           >
             <LayoutGrid className="w-4 h-4" />
           </button>
           <button
             onClick={() => toggleView('list')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+            className={`p-2.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-primary' : 'text-muted-foreground hover:text-foreground'}`}
             aria-label="List view"
           >
             <List className="w-4 h-4" />
@@ -526,7 +526,7 @@ function ProductPage({ subcategory, category, onBack }) {
   const totalPrice = allVariants.reduce((sum, v) => sum + v.price * (quantities[v.id] || 0), 0);
 
   return (
-    <div className={`container mx-auto px-3 sm:px-4 py-4 sm:py-6 ${totalItems > 0 ? 'pb-28' : ''}`}>
+    <div className={`container mx-auto px-3 sm:px-4 py-4 sm:py-6 ${totalItems > 0 ? 'pb-32' : ''}`}>
       <Button variant="ghost" onClick={onBack} className="mb-4 -ml-2">
         <ChevronLeft className="w-4 h-4 mr-1" /> Back to {category.name}
       </Button>
@@ -592,7 +592,7 @@ function ProductPage({ subcategory, category, onBack }) {
                           <button
                             onClick={() => handleQtyChange(variant.id, -1)}
                             disabled={qty === 0}
-                            className={`h-7 w-7 rounded border flex items-center justify-center transition-colors ${
+                            className={`h-9 w-9 rounded border flex items-center justify-center transition-colors ${
                               qty === 0
                                 ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
                                 : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
@@ -600,12 +600,12 @@ function ProductPage({ subcategory, category, onBack }) {
                           >
                             <Minus className="w-3 h-3" />
                           </button>
-                          <span className={`w-7 text-center text-sm font-bold tabular-nums ${qty > 0 ? 'text-primary' : 'text-muted-foreground/50'}`}>
+                          <span className={`w-8 text-center text-sm font-bold tabular-nums ${qty > 0 ? 'text-primary' : 'text-muted-foreground/50'}`}>
                             {qty}
                           </span>
                           <button
                             onClick={() => handleQtyChange(variant.id, 1)}
-                            className="h-7 w-7 rounded border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors"
+                            className="h-9 w-9 rounded border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
@@ -627,7 +627,7 @@ function ProductPage({ subcategory, category, onBack }) {
 
       {/* Sticky bottom bar — appears when any qty > 0 */}
       {totalItems > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-50 bg-white border-t shadow-xl">
+        <div className="fixed bottom-0 left-0 right-0 z-50 bg-white border-t shadow-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
           <div className="container mx-auto px-3 sm:px-4 py-3 flex items-center gap-4">
             <div className="flex-1 min-w-0">
               <p className="text-xs text-muted-foreground leading-none mb-0.5">
@@ -669,16 +669,16 @@ function CartPage({ onCheckout, onBack }) {
   }
 
   return (
-    <div className="container mx-auto px-4 py-6">
+    <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 pb-24 lg:pb-6">
       <Button variant="ghost" onClick={onBack} className="mb-4">
         <ChevronLeft className="w-4 h-4 mr-2" /> Continue Shopping
       </Button>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold">Shopping Cart</h2>
-        <p className="text-muted-foreground">{cart.length} items in cart</p>
+      <div className="mb-4 sm:mb-6">
+        <h2 className="text-xl sm:text-2xl font-bold">Shopping Cart</h2>
+        <p className="text-sm text-muted-foreground">{cart.length} item{cart.length !== 1 ? 's' : ''} in cart</p>
       </div>
-      <div className="grid lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-4">
+      <div className="grid lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className="lg:col-span-2 space-y-3 sm:space-y-4">
           {cart.map((item) => (
             <Card key={`${item.productId}-${item.variantId}`} className="p-4">
               <div className="flex gap-3">
@@ -694,19 +694,19 @@ function CartPage({ onCheckout, onBack }) {
                       {item.sku && <p className="text-[10px] text-muted-foreground font-mono">SKU: {item.sku}</p>}
                       <p className="font-medium text-primary text-sm">₹{item.price}</p>
                     </div>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0"
+                    <Button variant="ghost" size="icon" className="h-9 w-9 flex-shrink-0"
                       onClick={() => removeFromCart(item.productId, item.variantId)}>
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>
                   </div>
                   <div className="flex items-center justify-between mt-2">
                     <div className="flex items-center gap-2">
-                      <Button variant="outline" size="icon" className="h-8 w-8"
+                      <Button variant="outline" size="icon" className="h-9 w-9"
                         onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity - 1)}>
                         <Minus className="w-3 h-3" />
                       </Button>
                       <span className="w-8 text-center font-medium">{item.quantity}</span>
-                      <Button variant="outline" size="icon" className="h-8 w-8"
+                      <Button variant="outline" size="icon" className="h-9 w-9"
                         onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
                         <Plus className="w-3 h-3" />
                       </Button>
@@ -718,7 +718,7 @@ function CartPage({ onCheckout, onBack }) {
             </Card>
           ))}
         </div>
-        <div>
+        <div className="hidden lg:block">
           <Card className="p-6 sticky top-24">
             <h3 className="font-semibold text-lg mb-4">Order Summary</h3>
             <div className="space-y-3">
@@ -729,6 +729,19 @@ function CartPage({ onCheckout, onBack }) {
             </div>
             <Button className="w-full mt-6" size="lg" onClick={onCheckout}>Proceed to Checkout</Button>
           </Card>
+        </div>
+      </div>
+
+      {/* Mobile sticky checkout bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-50 bg-white border-t shadow-xl lg:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+        <div className="px-4 py-3 flex items-center gap-4">
+          <div className="flex-1 min-w-0">
+            <p className="text-xs text-muted-foreground leading-none mb-0.5">Total</p>
+            <p className="font-bold text-lg text-primary leading-none">₹{cartTotal}</p>
+          </div>
+          <Button onClick={onCheckout} className="h-11 px-6 flex-shrink-0">
+            Proceed to Checkout
+          </Button>
         </div>
       </div>
     </div>
@@ -805,17 +818,17 @@ function CheckoutPage({ onSuccess, onBack }) {
   };
 
   return (
-    <div className="container mx-auto px-4 py-6">
+    <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 pb-24 lg:pb-6">
       <Button variant="ghost" onClick={onBack} className="mb-4">
         <ChevronLeft className="w-4 h-4 mr-2" /> Back to Cart
       </Button>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold">Checkout</h2>
-        <p className="text-muted-foreground">Complete your order</p>
+      <div className="mb-4 sm:mb-6">
+        <h2 className="text-xl sm:text-2xl font-bold">Checkout</h2>
+        <p className="text-sm text-muted-foreground">Complete your order</p>
       </div>
-      <div className="grid lg:grid-cols-2 gap-6">
-        <div className="space-y-6">
-          <Card className="p-6">
+      <div className="grid lg:grid-cols-2 gap-4 sm:gap-6">
+        <div className="space-y-4 sm:space-y-6">
+          <Card className="p-4 sm:p-6">
             <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
               <User className="w-5 h-5" /> Customer Details
             </h3>
@@ -885,7 +898,7 @@ function CheckoutPage({ onSuccess, onBack }) {
             ) : (
               <>
                 {/* Items List */}
-                <div className="max-h-48 overflow-y-auto space-y-2 mb-4">
+                <div className="space-y-2 mb-4">
                   {pricing.itemDetails.map((item, idx) => (
                     <div key={idx} className="flex justify-between text-sm">
                       <span className="flex-1 text-muted-foreground">
@@ -993,12 +1006,27 @@ function CheckoutPage({ onSuccess, onBack }) {
                   </div>
                 )}
 
-                <Button className="w-full mt-6" size="lg" onClick={handlePlaceOrder} disabled={loading}>
+                <Button className="w-full mt-6 hidden lg:flex" size="lg" onClick={handlePlaceOrder} disabled={loading}>
                   {loading ? 'Processing...' : 'Place Order'}
                 </Button>
               </>
             )}
           </Card>
+        </div>
+      </div>
+
+      {/* Mobile sticky Place Order bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-50 bg-white border-t shadow-xl lg:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+        <div className="px-4 py-3 flex items-center gap-4">
+          <div className="flex-1 min-w-0">
+            <p className="text-xs text-muted-foreground leading-none mb-0.5">Total</p>
+            <p className="font-bold text-lg text-primary leading-none tabular-nums">
+              {pricing ? `₹${pricing.total}` : '...'}
+            </p>
+          </div>
+          <Button onClick={handlePlaceOrder} disabled={loading} className="h-11 px-6 flex-shrink-0">
+            {loading ? 'Processing...' : 'Place Order'}
+          </Button>
         </div>
       </div>
     </div>
@@ -1008,8 +1036,8 @@ function CheckoutPage({ onSuccess, onBack }) {
 // ============ ORDER SUCCESS PAGE ============
 function OrderSuccessPage({ order, onContinue }) {
   return (
-    <div className="container mx-auto px-4 py-12">
-      <Card className="max-w-lg mx-auto p-8 text-center">
+    <div className="container mx-auto px-4 py-6 sm:py-12">
+      <Card className="max-w-lg mx-auto p-6 sm:p-8 text-center">
         <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
           <CheckCircle className="w-10 h-10 text-green-600" />
         </div>
@@ -1126,7 +1154,8 @@ function OrdersPage({ onBack }) {
       )}
 
       <Dialog open={!!selectedOrder} onOpenChange={() => setSelectedOrder(null)}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="p-0 sm:max-w-2xl max-sm:!inset-0 max-sm:!translate-x-0 max-sm:!translate-y-0 max-sm:!max-w-none max-sm:!w-screen max-sm:!h-dvh max-sm:!max-h-none max-sm:!rounded-none sm:max-h-[90vh] overflow-y-auto">
+          <div className="p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ShoppingBag className="w-5 h-5" /> Order Details
@@ -1134,7 +1163,7 @@ function OrdersPage({ onBack }) {
             <DialogDescription>{selectedOrder?.orderNumber}</DialogDescription>
           </DialogHeader>
           {selectedOrder && (
-            <div className="space-y-6">
+            <div className="space-y-5 mt-4">
               <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 {[
                   { label: 'Order Status', content: <Badge className={getStatusColor(selectedOrder.status)}>{selectedOrder.status}</Badge> },
@@ -1196,9 +1225,10 @@ function OrdersPage({ onBack }) {
               </div>
             </div>
           )}
-          <DialogFooter>
+          <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setSelectedOrder(null)}>Close</Button>
           </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
