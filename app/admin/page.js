@@ -327,14 +327,14 @@ export default function AdminPage() {
         attributes: (product.attributes || []).map(a => ({ name: a.name, values: (a.values || []).join(', ') })),
         variants: (product.variants || []).map(v => ({
           id: v.id, sku: v.sku || '', combination: { ...(v.combination || {}) },
-          price: v.price, image: v.image || '', isActive: v.isActive !== false
+          price: v.price, image: v.image || '', description: v.description || '', isActive: v.isActive !== false
         }))
       });
     } else {
       setProductForm({
         code: '', name: '', description: '', image: '', subcategoryId: '',
         attributes: [{ name: '', values: '' }],
-        variants: [{ sku: '', combination: {}, price: '', image: '', isActive: true }]
+        variants: [{ sku: '', combination: {}, price: '', image: '', description: '', isActive: true }]
       });
     }
     setShowProductModal(true);
@@ -349,7 +349,7 @@ export default function AdminPage() {
 
   // Variant row helpers
   const addVariantRow = () => setProductForm(prev => ({
-    ...prev, variants: [...prev.variants, { sku: '', combination: {}, price: '', image: '', isActive: true }]
+    ...prev, variants: [...prev.variants, { sku: '', combination: {}, price: '', image: '', description: '', isActive: true }]
   }));
   const removeVariantRow = (i) => setProductForm(prev => ({ ...prev, variants: prev.variants.filter((_, idx) => idx !== i) }));
   const updateVariantRow = (i, field, value) => setProductForm(prev => ({
@@ -376,7 +376,7 @@ export default function AdminPage() {
       ...prev,
       variants: combos.map(combination => {
         const match = existing.find(v => JSON.stringify(v.combination) === JSON.stringify(combination));
-        return match || { sku: '', combination, price: '', image: '', isActive: true };
+        return match || { sku: '', combination, price: '', image: '', description: '', isActive: true };
       })
     }));
     toast.success(`Generated ${combos.length} combination${combos.length !== 1 ? 's' : ''}`);
@@ -1470,6 +1470,11 @@ export default function AdminPage() {
               </Select>
             </div>
             <div className="space-y-2">
+              <Label>Description</Label>
+              <Input placeholder="Subcategory description" value={subcategoryForm.description}
+                onChange={(e) => setSubcategoryForm(prev => ({ ...prev, description: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
               <Label>Image URL</Label>
               <div className="flex gap-2">
                 <Input placeholder="https://example.com/image.jpg" value={subcategoryForm.image}
@@ -1638,6 +1643,13 @@ export default function AdminPage() {
                           </div>
                         )}
                       </div>
+                    </div>
+
+                    {/* Variant description */}
+                    <div className="space-y-1">
+                      <Label className="text-xs">Variant Description</Label>
+                      <Input className="h-8 text-xs" placeholder="Optional description for this variant" value={variant.description || ''}
+                        onChange={(e) => updateVariantRow(i, 'description', e.target.value)} />
                     </div>
                   </div>
                 ))}

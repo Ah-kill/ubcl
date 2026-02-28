@@ -767,7 +767,7 @@ async function handleDeleteOrder(orderId) {
 // ============ EXCEL EXPORT HANDLER (3-sheet workbook) ============
 // Sheet 1 "Categories":    Code | Name | Description | Image | isActive
 // Sheet 2 "Subcategories": Code | Name | CategoryCode | Description | Image | isActive
-// Sheet 3 "Products":      CategoryCode | SubcategoryCode | ProductCode | ProductName | ProductImage | [AttrCols...] | Price | SKU | VariantImage | isActive
+// Sheet 3 "Products":      CategoryCode | SubcategoryCode | ProductCode | ProductName | ProductDescription | ProductImage | [AttrCols...] | Price | SKU | VariantImage | VariantDescription | isActive
 async function handleExport() {
   const catCol = await getCollection('categories');
   const subCol = await getCollection('subcategories');
@@ -821,18 +821,19 @@ async function handleExport() {
       SubcategoryCode: sub.code || '',
       ProductCode: p.code || '',
       ProductName: p.name || '',
+      ProductDescription: p.description || '',
       ProductImage: p.image || '',
     };
     if (variants.length === 0) {
       const row = { ...base };
       for (const col of attrCols) row[col] = '';
-      row.Price = ''; row.SKU = ''; row.VariantImage = ''; row.isActive = p.isActive !== false;
+      row.Price = ''; row.SKU = ''; row.VariantImage = ''; row.VariantDescription = ''; row.isActive = p.isActive !== false;
       prodRows.push(row);
     } else {
       for (const v of variants) {
         const row = { ...base };
         for (const col of attrCols) row[col] = v.combination?.[col] ?? '';
-        row.Price = v.price ?? ''; row.SKU = v.sku || ''; row.VariantImage = v.image || ''; row.isActive = v.isActive !== false;
+        row.Price = v.price ?? ''; row.SKU = v.sku || ''; row.VariantImage = v.image || ''; row.VariantDescription = v.description || ''; row.isActive = v.isActive !== false;
         prodRows.push(row);
       }
     }
@@ -864,7 +865,7 @@ async function handleExport() {
 // Subcategories sheet columns: Code* | Name* | CategoryCode* | Description | Image | isActive
 //   → CategoryCode must match a code in Categories sheet OR already exist in DB
 //   → If not found → error (no auto-create for subcategories)
-// Products sheet columns:     CategoryCode* | SubcategoryCode* | ProductCode* | ProductName* | ProductImage | [AttrCols] | Price | SKU | VariantImage | isActive
+// Products sheet columns:     CategoryCode* | SubcategoryCode* | ProductCode* | ProductName* | ProductDescription | ProductImage | [AttrCols] | Price | SKU | VariantImage | VariantDescription | isActive
 //   → SubcategoryCode must match a code in Subcategories sheet OR already exist in DB
 //   → SubcategoryCode must belong to the CategoryCode
 //   → Dynamic columns (anything not in fixed set) = attribute name
@@ -951,7 +952,7 @@ async function handleImport(req) {
   }
 
   // ── PASS 1c: Validate Products ────────────────────────────────────────────
-  const FIXED_PROD_COLS = new Set(['categorycode', 'subcategorycode', 'productcode', 'productname', 'productimage', 'price', 'sku', 'variantimage', 'isactive']);
+  const FIXED_PROD_COLS = new Set(['categorycode', 'subcategorycode', 'productcode', 'productname', 'productdescription', 'productimage', 'price', 'sku', 'variantimage', 'variantdescription', 'isactive']);
   const prodColNames = (prodRows || []).length > 0 ? Object.keys(prodRows[0]) : [];
   const attrColNames = prodColNames.filter(c => !FIXED_PROD_COLS.has(c.toLowerCase()));
 
@@ -1097,25 +1098,28 @@ async function handleImport(req) {
     const productCode = getCol(row, 'productcode').toUpperCase();
     const subCode = getCol(row, 'subcategorycode').toUpperCase();
     const productName = getCol(row, 'productname');
+    const productDescription = getCol(row, 'productdescription') || '';
     const productImage = getCol(row, 'productimage') || null;
     const priceRaw = getCol(row, 'price');
     const price = priceRaw !== '' ? parseFloat(priceRaw) : null;
     const sku = getCol(row, 'sku') || null;
     const variantImage = getCol(row, 'variantimage') || null;
+    const variantDescription = getCol(row, 'variantdescription') || '';
     const isActive = parseIsActive(getCol(row, 'isactive'));
     if (!productCode) continue;
     if (!productGroups.has(productCode)) {
-      productGroups.set(productCode, { subCode, productName, productImage, isActive, variants: [] });
+      productGroups.set(productCode, { subCode, productName, productDescription, productImage, isActive, variants: [] });
     }
     const group = productGroups.get(productCode);
     if (productImage) group.productImage = productImage;
+    if (productDescription) group.productDescription = productDescription;
     if (price !== null) {
       const combination = {};
       for (const attrCol of attrColNames) {
         const val = String(row[attrCol] ?? '').trim();
         if (val) combination[attrCol] = val;
       }
-      group.variants.push({ combination, price, sku, image: variantImage, isActive });
+      group.variants.push({ combination, price, sku, image: variantImage, description: variantDescription, isActive });
     }
   }
 
@@ -1140,13 +1144,13 @@ async function handleImport(req) {
       });
       await prodCol.updateOne(
         { id: existingProd.id },
-        { $set: { name: group.productName, image: group.productImage, attributes, variants: mergedVariants, subcategoryId: sub.id, subcategoryName: sub.name, isActive: group.isActive, updatedAt: now } }
+        { $set: { name: group.productName, description: group.productDescription || '', image: group.productImage, attributes, variants: mergedVariants, subcategoryId: sub.id, subcategoryName: sub.name, isActive: group.isActive, updatedAt: now } }
       );
       updated++;
     } else {
       await prodCol.insertOne({
-        id: uuidv4(), code: productCode, name: group.productName, image: group.productImage,
-        subcategoryId: sub.id, subcategoryName: sub.name, attributes,
+        id: uuidv4(), code: productCode, name: group.productName, description: group.productDescription || '',
+        image: group.productImage, subcategoryId: sub.id, subcategoryName: sub.name, attributes,
         variants: group.variants.map(v => ({ ...v, id: uuidv4() })),
         isActive: group.isActive, createdAt: now,
       });
