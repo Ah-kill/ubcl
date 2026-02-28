@@ -291,6 +291,11 @@ function CategoryPage({ onSelectCategory }) {
               <p className="text-xs sm:text-sm font-medium text-center leading-tight line-clamp-2 px-0.5">
                 {category.name}
               </p>
+              {category.description && (
+                <p className="text-[10px] text-muted-foreground text-center leading-tight line-clamp-1 px-0.5 mt-0.5">
+                  {category.description}
+                </p>
+              )}
             </div>
           ))}
         </div>
@@ -420,6 +425,11 @@ function SubcategoryPage({ category, onSelectSubcategory, onBack }) {
               <p className="text-xs sm:text-sm font-medium text-center leading-tight line-clamp-2 px-0.5">
                 {sub.name}
               </p>
+              {sub.description && (
+                <p className="text-[10px] text-muted-foreground text-center leading-tight line-clamp-1 px-0.5 mt-0.5">
+                  {sub.description}
+                </p>
+              )}
             </div>
           ))}
         </div>
@@ -461,7 +471,8 @@ function ProductPage({ subcategory, category, onBack }) {
   const { addBulkCartItems } = useApp();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  // variantId → qty across the entire page
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  // variantId → qty across the entire page (persists across modal open/close)
   const [quantities, setQuantities] = useState({});
 
   useEffect(() => {
@@ -525,6 +536,18 @@ function ProductPage({ subcategory, category, onBack }) {
   const totalItems = Object.values(quantities).reduce((s, q) => s + q, 0);
   const totalPrice = allVariants.reduce((sum, v) => sum + v.price * (quantities[v.id] || 0), 0);
 
+  // Modal variants for the selected product
+  const modalVariants = selectedProduct
+    ? (selectedProduct.variants || []).filter(v =>
+        v.isActive !== false &&
+        v.combination &&
+        Object.keys(v.combination).length > 0
+      )
+    : [];
+
+  const modalItemCount = modalVariants.reduce((s, v) => s + (quantities[v.id] || 0), 0);
+  const modalTotal = modalVariants.reduce((s, v) => s + v.price * (quantities[v.id] || 0), 0);
+
   return (
     <div className={`container mx-auto px-3 sm:px-4 py-4 sm:py-6 ${totalItems > 0 ? 'pb-32' : ''}`}>
       <Button variant="ghost" onClick={onBack} className="mb-4 -ml-2">
@@ -532,7 +555,7 @@ function ProductPage({ subcategory, category, onBack }) {
       </Button>
       <div className="mb-4">
         <h2 className="text-xl sm:text-2xl font-bold">{subcategory.name}</h2>
-        <p className="text-sm text-muted-foreground">Set quantities and add to cart</p>
+        <p className="text-sm text-muted-foreground">Tap a product to select variants</p>
       </div>
 
       {loading ? (
@@ -542,7 +565,7 @@ function ProductPage({ subcategory, category, onBack }) {
       ) : filteredProducts.length === 0 ? (
         <Card className="p-8 text-center"><p className="text-muted-foreground">No products available</p></Card>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
           {filteredProducts.map(product => {
             const variantsWithCombo = (product.variants || []).filter(v =>
               v.isActive !== false &&
@@ -550,76 +573,44 @@ function ProductPage({ subcategory, category, onBack }) {
               Object.keys(v.combination).length > 0
             );
             const minPrice = Math.min(...variantsWithCombo.map(v => v.price));
+            const selectedCount = variantsWithCombo.reduce((s, v) => s + (quantities[v.id] || 0), 0);
 
             return (
-              <Card key={product.id} className="overflow-hidden">
-                {/* Product header */}
-                <div className="flex items-center gap-3 p-3 bg-muted/30 border-b">
-                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden bg-white border flex-shrink-0">
-                    <img
-                      src={product.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200'}
-                      alt={product.name}
-                      className="w-full h-full object-contain p-1"
-                    />
+              <div
+                key={product.id}
+                className={`relative cursor-pointer rounded-xl border bg-white shadow-sm hover:shadow-md transition-all active:scale-95 overflow-hidden ${
+                  selectedCount > 0 ? 'border-primary/60 ring-1 ring-primary/20' : 'border-border hover:border-primary/40'
+                }`}
+                onClick={() => setSelectedProduct(product)}
+              >
+                {/* Selected badge */}
+                {selectedCount > 0 && (
+                  <div className="absolute top-2 right-2 z-10 bg-primary text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center shadow">
+                    {selectedCount}
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold text-sm leading-tight line-clamp-2">{product.name}</h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      From <span className="text-primary font-semibold">₹{minPrice.toLocaleString('en-IN')}</span>
-                    </p>
-                  </div>
+                )}
+                {/* Product image */}
+                <div className="aspect-square overflow-hidden bg-muted/20">
+                  <img
+                    src={product.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=300'}
+                    alt={product.name}
+                    className="w-full h-full object-contain p-2"
+                  />
                 </div>
-
-                {/* Variant rows */}
-                <div className="divide-y">
-                  {variantsWithCombo.map(variant => {
-                    const qty = quantities[variant.id] || 0;
-                    const label = Object.values(variant.combination).join(' / ');
-
-                    return (
-                      <div
-                        key={variant.id}
-                        className={`flex items-center gap-2 px-3 py-2.5 transition-colors ${qty > 0 ? 'bg-primary/5' : 'hover:bg-muted/20'}`}
-                      >
-                        {/* Label + price */}
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs sm:text-sm font-medium leading-tight truncate">{label}</p>
-                          <p className="text-xs font-semibold text-primary mt-0.5">₹{variant.price.toLocaleString('en-IN')}</p>
-                        </div>
-
-                        {/* Qty stepper */}
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          <button
-                            onClick={() => handleQtyChange(variant.id, -1)}
-                            disabled={qty === 0}
-                            className={`h-9 w-9 rounded border flex items-center justify-center transition-colors ${
-                              qty === 0
-                                ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
-                                : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
-                            }`}
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className={`w-8 text-center text-sm font-bold tabular-nums ${qty > 0 ? 'text-primary' : 'text-muted-foreground/50'}`}>
-                            {qty}
-                          </span>
-                          <button
-                            onClick={() => handleQtyChange(variant.id, 1)}
-                            className="h-9 w-9 rounded border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-
-                        {/* Line total */}
-                        <p className={`text-xs font-bold tabular-nums w-16 text-right flex-shrink-0 ${qty > 0 ? 'text-primary' : 'text-muted-foreground/30'}`}>
-                          {qty > 0 ? `₹${(variant.price * qty).toLocaleString('en-IN')}` : '—'}
-                        </p>
-                      </div>
-                    );
-                  })}
+                {/* Info */}
+                <div className="p-2.5 border-t bg-white">
+                  <h3 className="text-xs sm:text-sm font-semibold leading-tight line-clamp-2 mb-1">{product.name}</h3>
+                  {product.description && (
+                    <p className="text-[10px] text-muted-foreground leading-tight line-clamp-2 mb-1">{product.description}</p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    From <span className="text-primary font-bold">₹{minPrice.toLocaleString('en-IN')}</span>
+                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    {variantsWithCombo.length} variant{variantsWithCombo.length !== 1 ? 's' : ''}
+                  </p>
                 </div>
-              </Card>
+              </div>
             );
           })}
         </div>
@@ -644,6 +635,120 @@ function ProductPage({ subcategory, category, onBack }) {
           </div>
         </div>
       )}
+
+      {/* Variant selection modal */}
+      <Dialog open={!!selectedProduct} onOpenChange={(open) => { if (!open) setSelectedProduct(null); }}>
+        <DialogContent className="max-w-lg w-full p-0 gap-0 max-h-[90vh] flex flex-col">
+          {selectedProduct && (
+            <>
+              {/* Modal header */}
+              <div className="flex items-center gap-3 p-4 border-b flex-shrink-0">
+                <div className="w-12 h-12 rounded-lg overflow-hidden bg-muted border flex-shrink-0">
+                  <img
+                    src={selectedProduct.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200'}
+                    alt={selectedProduct.name}
+                    className="w-full h-full object-contain p-1"
+                  />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-bold text-sm sm:text-base leading-tight line-clamp-1">{selectedProduct.name}</h3>
+                  {selectedProduct.description ? (
+                    <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">{selectedProduct.description}</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Select quantities for each variant</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Variant image grid */}
+              <div className="overflow-y-auto flex-1 p-3 sm:p-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {modalVariants.map(variant => {
+                    const qty = quantities[variant.id] || 0;
+                    const label = Object.values(variant.combination).join(' / ');
+                    const img = variant.image || selectedProduct.image;
+
+                    return (
+                      <div
+                        key={variant.id}
+                        className={`rounded-xl border overflow-hidden transition-all ${
+                          qty > 0 ? 'border-primary ring-1 ring-primary/30 bg-primary/5' : 'border-border bg-white'
+                        }`}
+                      >
+                        {/* Variant image */}
+                        <div className="aspect-square bg-muted/20 overflow-hidden">
+                          {img ? (
+                            <img
+                              src={img}
+                              alt={label}
+                              className="w-full h-full object-contain p-2"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center">
+                              <Package className="w-8 h-8 text-muted-foreground/30" />
+                            </div>
+                          )}
+                        </div>
+                        {/* Info + stepper */}
+                        <div className="p-2">
+                          <p className="text-xs font-semibold leading-tight line-clamp-2 mb-0.5">{label}</p>
+                          <p className="text-xs font-bold text-primary mb-1">₹{variant.price.toLocaleString('en-IN')}</p>
+                          {variant.description && (
+                            <p className="text-[10px] text-muted-foreground leading-tight line-clamp-2 mb-1.5">{variant.description}</p>
+                          )}
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => handleQtyChange(variant.id, -1)}
+                              disabled={qty === 0}
+                              className={`h-8 w-8 rounded border flex items-center justify-center transition-colors flex-shrink-0 ${
+                                qty === 0
+                                  ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
+                                  : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
+                              }`}
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className={`flex-1 text-center text-sm font-bold tabular-nums ${qty > 0 ? 'text-primary' : 'text-muted-foreground/40'}`}>
+                              {qty}
+                            </span>
+                            <button
+                              onClick={() => handleQtyChange(variant.id, 1)}
+                              className="h-8 w-8 rounded border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors flex-shrink-0"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Modal footer */}
+              <div className="border-t p-4 flex-shrink-0 bg-white">
+                <div className="flex items-center gap-3">
+                  {modalItemCount > 0 && (
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs text-muted-foreground leading-none mb-0.5">
+                        {modalItemCount} item{modalItemCount !== 1 ? 's' : ''} selected
+                      </p>
+                      <p className="font-bold text-primary tabular-nums">₹{modalTotal.toLocaleString('en-IN')}</p>
+                    </div>
+                  )}
+                  <Button
+                    className={`h-11 ${modalItemCount === 0 ? 'w-full' : 'flex-shrink-0 px-8'}`}
+                    variant={modalItemCount === 0 ? 'outline' : 'default'}
+                    onClick={() => setSelectedProduct(null)}
+                  >
+                    {modalItemCount === 0 ? 'Close' : 'Done'}
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
