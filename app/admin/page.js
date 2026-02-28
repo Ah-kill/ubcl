@@ -20,6 +20,7 @@ import {
   EyeOff, RotateCcw, Clock
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
+import InstallPrompt from '@/components/install-prompt';
 
 export default function AdminPage() {
   const { user, logout, isLoading } = useApp();
@@ -2009,6 +2010,8 @@ export default function AdminPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <InstallPrompt />
 
       {/* Excel Upload Processing Overlay */}
       {uploadLoading && (

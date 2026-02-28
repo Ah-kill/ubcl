@@ -2,7 +2,8 @@
   "name": "SDLM - Sri Dhanalaxmi Marketing",
   "short_name": "SDLM",
   "description": "B2B ordering platform for businesses",
-  "start_url": "/categories",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#4F46E5",
@@ -18,7 +19,7 @@
       "src": "/logo.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ],
   "categories": ["business", "shopping"]

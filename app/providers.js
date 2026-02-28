@@ -57,6 +57,33 @@ export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [cart, setCart] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [isIOS, setIsIOS] = useState(false);
+
+  // Capture the browser's "add to home screen" prompt so we can trigger it manually
+  useEffect(() => {
+    setIsIOS(/iPad|iPhone|iPod/.test(navigator.userAgent) && !('MSStream' in window));
+
+    const handler = (e) => {
+      e.preventDefault(); // suppress the tiny auto bar
+      setInstallPrompt(e);
+    };
+    const installedHandler = () => setInstallPrompt(null);
+
+    window.addEventListener('beforeinstallprompt', handler);
+    window.addEventListener('appinstalled', installedHandler);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handler);
+      window.removeEventListener('appinstalled', installedHandler);
+    };
+  }, []);
+
+  const triggerInstall = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === 'accepted') setInstallPrompt(null);
+  };
 
   useEffect(() => {
     // Restore cart from localStorage
@@ -189,7 +216,8 @@ export function AppProvider({ children }) {
     <AppContext.Provider value={{
       user, login, logout, isLoading,
       cart, addToCart, updateCartQuantity, removeFromCart, clearCart,
-      cartTotal, cartCount
+      cartTotal, cartCount,
+      installPrompt, triggerInstall, isIOS
     }}>
       {children}
     </AppContext.Provider>

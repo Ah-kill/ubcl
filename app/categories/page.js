@@ -14,10 +14,11 @@ import { toast } from 'sonner';
 import {
   ShoppingCart, Package, User, MapPin, ChevronLeft, Plus, Minus,
   Trash2, LogOut, Settings, ShoppingBag, Grid, Menu, X,
-  CheckCircle, Eye, LayoutGrid, List, ChevronRight
+  CheckCircle, Eye, LayoutGrid, List, ChevronRight, Download, Share
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 import { calculateOrderPricing } from '@/lib/pricing-config';
+import InstallPrompt from '@/components/install-prompt';
 
 // ============ ONBOARDING DIALOG ============
 function OnboardingDialog({ open, onComplete }) {
@@ -1377,6 +1378,7 @@ export default function CategoriesPage() {
       />
       {renderPage()}
       <OnboardingDialog open={showOnboarding} onComplete={() => setShowOnboarding(false)} />
+      <InstallPrompt />
     </div>
   );
 }

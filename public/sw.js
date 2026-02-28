@@ -1,10 +1,7 @@
-const CACHE_NAME = 'sdlm-v1';
+const CACHE_NAME = 'sdlm-v2';
 
-// Static assets to pre-cache
+// Only pre-cache truly static, always-200 assets
 const STATIC_ASSETS = [
-  '/',
-  '/categories',
-  '/login',
   '/manifest.json',
   '/logo.png',
 ];
@@ -30,7 +27,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
-  // Skip non-GET, API calls, and Firebase requests — always go network for those
+  // Skip non-GET, API calls, and Firebase requests — always go to network
   if (
     request.method !== 'GET' ||
     request.url.includes('/api/') ||
@@ -43,7 +40,7 @@ self.addEventListener('fetch', (event) => {
   // Network-first for navigation (HTML pages)
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('/categories'))
+      fetch(request).catch(() => caches.match('/'))
     );
     return;
   }
