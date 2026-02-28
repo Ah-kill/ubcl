@@ -1,12 +1,8 @@
-[
-  {
-    "relation": ["delegate_permission/common.handle_all_urls"],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "com.sdlm.ordermate",
-      "sha256_cert_fingerprints": [
-        "REPLACE_WITH_YOUR_SHA256_FINGERPRINT"
-      ]
-    }
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "in.co.sdlm.order.twa",
+    "sha256_cert_fingerprints": ["21:66:90:D5:D6:57:EE:B9:26:39:98:25:19:4E:51:9F:D6:F2:41:87:0D:BA:79:7C:7D:95:61:AF:A4:81:72:FB"]
   }
-]
+}]
