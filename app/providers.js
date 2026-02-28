@@ -185,6 +185,64 @@ export function AppProvider({ children }) {
     toast.success('Added to cart!');
   };
 
+  // Batch add multiple variants of one product at once
+  // variantQuantities: { [variantId]: quantity }
+  const addMultipleToCart = (product, variantQuantities) => {
+    const entries = Object.entries(variantQuantities).filter(([, qty]) => qty > 0);
+    if (!entries.length) return;
+    setCart(prev => {
+      let updated = [...prev];
+      for (const [variantId, quantity] of entries) {
+        const variant = (product.variants || []).find(v => v.id === variantId);
+        if (!variant) continue;
+        const existingIndex = updated.findIndex(
+          item => item.productId === product.id && item.variantId === variantId
+        );
+        if (existingIndex >= 0) {
+          updated[existingIndex] = { ...updated[existingIndex], quantity: updated[existingIndex].quantity + quantity };
+        } else {
+          const combinationLabel = variant.combination && Object.keys(variant.combination).length > 0
+            ? Object.values(variant.combination).join(' / ')
+            : (variant.name || variant.sku || 'Default');
+          updated.push({
+            productId: product.id,
+            productName: product.name,
+            variantId: variant.id,
+            combination: variant.combination || {},
+            combinationLabel,
+            sku: variant.sku || '',
+            variantName: combinationLabel,
+            price: variant.price,
+            quantity,
+            image: variant.image || product.image
+          });
+        }
+      }
+      return updated;
+    });
+    const totalItems = entries.reduce((sum, [, qty]) => sum + qty, 0);
+    toast.success(`${totalItems} item${totalItems !== 1 ? 's' : ''} added to cart!`);
+  };
+
+  // Add multiple pre-built cart items in one shot (one toast)
+  const addBulkCartItems = (items) => {
+    if (!items.length) return;
+    setCart(prev => {
+      let updated = [...prev];
+      for (const item of items) {
+        const idx = updated.findIndex(i => i.productId === item.productId && i.variantId === item.variantId);
+        if (idx >= 0) {
+          updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + item.quantity };
+        } else {
+          updated.push(item);
+        }
+      }
+      return updated;
+    });
+    const total = items.reduce((s, i) => s + i.quantity, 0);
+    toast.success(`${total} item${total !== 1 ? 's' : ''} added to cart!`);
+  };
+
   const updateCartQuantity = (productId, variantId, quantity) => {
     if (quantity <= 0) {
       removeFromCart(productId, variantId);
@@ -215,7 +273,7 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider value={{
       user, login, logout, isLoading,
-      cart, addToCart, updateCartQuantity, removeFromCart, clearCart,
+      cart, addToCart, addMultipleToCart, addBulkCartItems, updateCartQuantity, removeFromCart, clearCart,
       cartTotal, cartCount,
       installPrompt, triggerInstall, isIOS
     }}>

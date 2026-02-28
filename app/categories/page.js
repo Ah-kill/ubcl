@@ -456,74 +456,13 @@ function SubcategoryPage({ category, onSelectSubcategory, onBack }) {
   );
 }
 
-// ============ PRODUCT VARIANT SELECTOR (Amazon-style) ============
-// Handles both new multi-dimensional (attributes+combination) and legacy (variant.name) products
-function ProductVariantSelector({ product, selectedAttributes, onSelectAttribute }) {
-  const attributes = product.attributes || [];
-
-  // For each attribute value, determine if it's reachable given current partial selection
-  function getAvailableValues(attrName) {
-    return (attributes.find(a => a.name === attrName)?.values || []).filter(value => {
-      const testSelection = { ...selectedAttributes, [attrName]: value };
-      return (product.variants || []).some(v =>
-        v.isActive !== false &&
-        Object.entries(testSelection).every(([k, val]) => !val || v.combination?.[k] === val)
-      );
-    });
-  }
-
-  if (!attributes.length) return null;
-
-  return (
-    <div className="space-y-4">
-      {attributes.map(attr => {
-        const availableValues = getAvailableValues(attr.name);
-        return (
-          <div key={attr.name}>
-            <p className="text-sm font-semibold mb-2 text-foreground">
-              {attr.name}
-              {selectedAttributes[attr.name] && (
-                <span className="font-normal text-primary ml-2">: {selectedAttributes[attr.name]}</span>
-              )}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {attr.values.map(value => {
-                const available = availableValues.includes(value);
-                const selected = selectedAttributes[attr.name] === value;
-                return (
-                  <button
-                    key={value}
-                    disabled={!available}
-                    onClick={() => available && onSelectAttribute(attr.name, value)}
-                    className={`px-3 py-1.5 rounded-lg border text-sm font-medium transition-all min-h-[36px] ${
-                      selected
-                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                        : available
-                          ? 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
-                          : 'border-border/50 bg-muted/30 text-muted-foreground opacity-40 cursor-not-allowed line-through'
-                    }`}
-                  >
-                    {value}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 // ============ PRODUCT PAGE ============
 function ProductPage({ subcategory, category, onBack }) {
-  const { addToCart } = useApp();
+  const { addBulkCartItems } = useApp();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedProduct, setSelectedProduct] = useState(null);
-  // For new schema: map of attrName → selected value
-  const [selectedAttributes, setSelectedAttributes] = useState({});
-  const [quantity, setQuantity] = useState(1);
+  // variantId → qty across the entire page
+  const [quantities, setQuantities] = useState({});
 
   useEffect(() => {
     let cancelled = false;
@@ -538,203 +477,173 @@ function ProductPage({ subcategory, category, onBack }) {
     return () => { cancelled = true; };
   }, [subcategory.id]);
 
-  // Open product modal, reset selections
-  const openProduct = (product) => {
-    setSelectedProduct(product);
-    setSelectedAttributes({});
-    setQuantity(1);
+  const handleQtyChange = (variantId, delta) => {
+    setQuantities(prev => ({
+      ...prev,
+      [variantId]: Math.max(0, (prev[variantId] || 0) + delta),
+    }));
   };
-
-  const handleSelectAttribute = (attrName, value) => {
-    setSelectedAttributes(prev => {
-      const next = { ...prev, [attrName]: value };
-      // When an attribute changes, clear "downstream" attributes that may become invalid
-      // (Only matters for dependent attributes — simple reset of later attrs)
-      return next;
-    });
-  };
-
-  // Resolve the selected variant from current attribute selections
-  const getSelectedVariant = () => {
-    if (!selectedProduct) return null;
-    const attrs = selectedProduct.attributes || [];
-    if (!attrs.length) return null;
-    const allSelected = attrs.every(a => selectedAttributes[a.name]);
-    if (!allSelected) return null;
-    return (selectedProduct.variants || []).find(v =>
-      v.isActive !== false &&
-      attrs.every(a => v.combination?.[a.name] === selectedAttributes[a.name])
-    ) || null;
-  };
-
-  const selectedVariant = getSelectedVariant();
-
-  // Displayed image: selected variant's image → product fallback
-  const displayImage = selectedVariant?.image || selectedProduct?.image ||
-    'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop';
 
   const handleAddToCart = () => {
-    if (!selectedVariant) { toast.error('Please select all options'); return; }
-    addToCart(selectedProduct, selectedVariant, quantity);
-    setSelectedProduct(null);
-    setSelectedAttributes({});
-    setQuantity(1);
+    const cartItems = [];
+    for (const [variantId, qty] of Object.entries(quantities)) {
+      if (qty <= 0) continue;
+      const product = products.find(p => (p.variants || []).some(v => v.id === variantId));
+      if (!product) continue;
+      const variant = (product.variants || []).find(v => v.id === variantId);
+      if (!variant) continue;
+      const combinationLabel = Object.values(variant.combination || {}).join(' / ') || variant.name || 'Default';
+      cartItems.push({
+        productId: product.id,
+        productName: product.name,
+        variantId: variant.id,
+        combination: variant.combination || {},
+        combinationLabel,
+        sku: variant.sku || '',
+        variantName: combinationLabel,
+        price: variant.price,
+        quantity: qty,
+        image: variant.image || product.image,
+      });
+    }
+    if (!cartItems.length) { toast.error('Set quantity for at least one variant'); return; }
+    addBulkCartItems(cartItems);
+    setQuantities({});
   };
 
-  // Min price across active variants
-  const getMinPrice = (product) => {
-    const active = (product.variants || []).filter(v => v.isActive !== false);
-    if (!active.length) return 0;
-    return Math.min(...active.map(v => v.price));
-  };
+  // Only show products that have ≥1 active variant with a valid combination
+  const filteredProducts = products.filter(p =>
+    (p.variants || []).some(v =>
+      v.isActive !== false &&
+      v.combination &&
+      Object.keys(v.combination).length > 0
+    )
+  );
+
+  // Page-level totals
+  const allVariants = products.flatMap(p => p.variants || []);
+  const totalItems = Object.values(quantities).reduce((s, q) => s + q, 0);
+  const totalPrice = allVariants.reduce((sum, v) => sum + v.price * (quantities[v.id] || 0), 0);
 
   return (
-    <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6">
+    <div className={`container mx-auto px-3 sm:px-4 py-4 sm:py-6 ${totalItems > 0 ? 'pb-28' : ''}`}>
       <Button variant="ghost" onClick={onBack} className="mb-4 -ml-2">
         <ChevronLeft className="w-4 h-4 mr-1" /> Back to {category.name}
       </Button>
       <div className="mb-4">
         <h2 className="text-xl sm:text-2xl font-bold">{subcategory.name}</h2>
-        <p className="text-sm text-muted-foreground">Browse products</p>
+        <p className="text-sm text-muted-foreground">Set quantities and add to cart</p>
       </div>
+
       {loading ? (
         <div className="flex items-center justify-center py-20">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
         </div>
-      ) : products.length === 0 ? (
+      ) : filteredProducts.length === 0 ? (
         <Card className="p-8 text-center"><p className="text-muted-foreground">No products available</p></Card>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-          {products.map(product => (
-            <Card key={product.id} className="overflow-hidden cursor-pointer hover:shadow-md transition-shadow"
-              onClick={() => openProduct(product)}>
-              <div className="aspect-square bg-muted">
-                <img
-                  src={product.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=300&fit=crop'}
-                  alt={product.name}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <CardContent className="p-2 sm:p-3">
-                <h3 className="font-medium text-xs sm:text-sm mb-1 line-clamp-2 leading-tight">{product.name}</h3>
-                <div className="flex items-center justify-between gap-1">
-                  <div>
-                    <p className="text-[10px] text-muted-foreground">From</p>
-                    <p className="font-bold text-sm sm:text-base text-primary">₹{getMinPrice(product)}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {filteredProducts.map(product => {
+            const variantsWithCombo = (product.variants || []).filter(v =>
+              v.isActive !== false &&
+              v.combination &&
+              Object.keys(v.combination).length > 0
+            );
+            const minPrice = Math.min(...variantsWithCombo.map(v => v.price));
+
+            return (
+              <Card key={product.id} className="overflow-hidden">
+                {/* Product header */}
+                <div className="flex items-center gap-3 p-3 bg-muted/30 border-b">
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden bg-white border flex-shrink-0">
+                    <img
+                      src={product.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200'}
+                      alt={product.name}
+                      className="w-full h-full object-contain p-1"
+                    />
                   </div>
-                  <Button size="sm" className="h-7 text-xs px-2 sm:px-3">Add</Button>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-semibold text-sm leading-tight line-clamp-2">{product.name}</h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      From <span className="text-primary font-semibold">₹{minPrice.toLocaleString('en-IN')}</span>
+                    </p>
+                  </div>
                 </div>
-              </CardContent>
-            </Card>
-          ))}
+
+                {/* Variant rows */}
+                <div className="divide-y">
+                  {variantsWithCombo.map(variant => {
+                    const qty = quantities[variant.id] || 0;
+                    const label = Object.values(variant.combination).join(' / ');
+
+                    return (
+                      <div
+                        key={variant.id}
+                        className={`flex items-center gap-2 px-3 py-2.5 transition-colors ${qty > 0 ? 'bg-primary/5' : 'hover:bg-muted/20'}`}
+                      >
+                        {/* Label + price */}
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs sm:text-sm font-medium leading-tight truncate">{label}</p>
+                          <p className="text-xs font-semibold text-primary mt-0.5">₹{variant.price.toLocaleString('en-IN')}</p>
+                        </div>
+
+                        {/* Qty stepper */}
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          <button
+                            onClick={() => handleQtyChange(variant.id, -1)}
+                            disabled={qty === 0}
+                            className={`h-7 w-7 rounded border flex items-center justify-center transition-colors ${
+                              qty === 0
+                                ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
+                                : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
+                            }`}
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className={`w-7 text-center text-sm font-bold tabular-nums ${qty > 0 ? 'text-primary' : 'text-muted-foreground/50'}`}>
+                            {qty}
+                          </span>
+                          <button
+                            onClick={() => handleQtyChange(variant.id, 1)}
+                            className="h-7 w-7 rounded border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Line total */}
+                        <p className={`text-xs font-bold tabular-nums w-16 text-right flex-shrink-0 ${qty > 0 ? 'text-primary' : 'text-muted-foreground/30'}`}>
+                          {qty > 0 ? `₹${(variant.price * qty).toLocaleString('en-IN')}` : '—'}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
 
-      {/* Product Detail Modal — full-screen on mobile, centered on desktop */}
-      <Dialog open={!!selectedProduct} onOpenChange={() => setSelectedProduct(null)}>
-        <DialogContent className="p-0 sm:max-w-lg max-sm:!inset-0 max-sm:!translate-x-0 max-sm:!translate-y-0 max-sm:!max-w-none max-sm:!w-screen max-sm:!h-dvh max-sm:!max-h-none max-sm:!rounded-none sm:max-h-[90vh] sm:overflow-hidden">
-          {selectedProduct && (
-            <div className="flex flex-col">
-
-              {/* Image — fixed, never scrolls away */}
-              <div className="relative h-44 sm:h-56 bg-muted overflow-hidden flex-shrink-0 rounded-t-none sm:rounded-t-lg">
-                <img
-                  src={displayImage}
-                  alt={selectedProduct.name}
-                  className="w-full h-full object-contain p-2"
-                />
-                {selectedVariant?.image && selectedVariant.image !== selectedProduct.image && (
-                  <div className="absolute top-2 right-2">
-                    <Badge variant="secondary" className="text-xs">Variant image</Badge>
-                  </div>
-                )}
-              </div>
-
-              {/* Scrollable content — variants always reachable */}
-              <div className="overflow-y-auto p-4 sm:p-5 space-y-3 max-h-[55dvh] sm:max-h-[52vh]">
-                <div>
-                  <h2 className="text-base sm:text-lg font-bold leading-tight">{selectedProduct.name}</h2>
-                  {selectedProduct.description && (
-                    <p className="text-sm text-muted-foreground mt-1">{selectedProduct.description}</p>
-                  )}
-                </div>
-
-                {/* Price — updates when variant selected */}
-                <div className="flex items-baseline gap-2">
-                  {selectedVariant ? (
-                    <span className="text-2xl font-bold text-primary">₹{selectedVariant.price}</span>
-                  ) : (
-                    <>
-                      <span className="text-sm text-muted-foreground">From</span>
-                      <span className="text-2xl font-bold text-primary">₹{getMinPrice(selectedProduct)}</span>
-                    </>
-                  )}
-                  {selectedVariant && <span className="text-sm text-muted-foreground">per unit</span>}
-                </div>
-
-                {/* Variant selector */}
-                <ProductVariantSelector
-                  product={selectedProduct}
-                  selectedAttributes={selectedAttributes}
-                  onSelectAttribute={handleSelectAttribute}
-                />
-
-                {/* Prompt to select */}
-                {(selectedProduct.attributes || []).length > 0 && !selectedVariant && (
-                  <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-                    Select all options above to add to cart
-                  </p>
-                )}
-
-                {/* Selected variant confirmation */}
-                {selectedVariant && (
-                  <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
-                    <p className="font-medium text-green-800">
-                      Selected: {Object.values(selectedVariant.combination || {}).join(' / ') || 'Default'}
-                    </p>
-                    {selectedVariant.sku && (
-                      <p className="text-xs text-green-600 mt-0.5">SKU: {selectedVariant.sku}</p>
-                    )}
-                  </div>
-                )}
-
-                {/* Quantity + Total — combined into one compact row */}
-                {selectedVariant && (
-                  <div className="flex items-center justify-between gap-4 p-3 bg-primary/5 rounded-lg border border-primary/20">
-                    <div>
-                      <p className="text-xs text-muted-foreground mb-1.5">Quantity</p>
-                      <div className="flex items-center gap-2">
-                        <Button variant="outline" size="icon" className="h-8 w-8"
-                          onClick={() => setQuantity(Math.max(1, quantity - 1))}>
-                          <Minus className="w-3 h-3" />
-                        </Button>
-                        <span className="text-lg font-bold w-8 text-center">{quantity}</span>
-                        <Button variant="outline" size="icon" className="h-8 w-8"
-                          onClick={() => setQuantity(quantity + 1)}>
-                          <Plus className="w-3 h-3" />
-                        </Button>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs text-muted-foreground mb-1">Total</p>
-                      <p className="text-xl font-bold text-primary">₹{selectedVariant.price * quantity}</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Sticky bottom actions — always visible */}
-              <div className="flex gap-2 p-4 border-t bg-white flex-shrink-0">
-                <Button variant="outline" className="flex-1 h-11" onClick={() => setSelectedProduct(null)}>Cancel</Button>
-                <Button className="flex-1 h-11" onClick={handleAddToCart} disabled={!selectedVariant}>
-                  <ShoppingCart className="w-4 h-4 mr-2" />
-                  Add to Cart
-                </Button>
-              </div>
+      {/* Sticky bottom bar — appears when any qty > 0 */}
+      {totalItems > 0 && (
+        <div className="fixed bottom-0 left-0 right-0 z-50 bg-white border-t shadow-xl">
+          <div className="container mx-auto px-3 sm:px-4 py-3 flex items-center gap-4">
+            <div className="flex-1 min-w-0">
+              <p className="text-xs text-muted-foreground leading-none mb-0.5">
+                {totalItems} item{totalItems !== 1 ? 's' : ''} selected
+              </p>
+              <p className="font-bold text-lg text-primary leading-none tabular-nums">
+                ₹{totalPrice.toLocaleString('en-IN')}
+              </p>
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
+            <Button onClick={handleAddToCart} className="h-11 px-6 flex-shrink-0">
+              <ShoppingCart className="w-4 h-4 mr-2" />
+              Add to Cart
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
