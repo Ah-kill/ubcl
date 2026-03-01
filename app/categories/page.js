@@ -274,7 +274,7 @@ function CategoryPage({ onSelectCategory }) {
         </Card>
       ) : viewMode === 'grid' ? (
         /* ── GRID VIEW ── */
-        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
           {categories.map(category => (
             <div
               key={category.id}
@@ -402,7 +402,7 @@ function SubcategoryPage({ category, onSelectSubcategory, onBack }) {
         </Card>
       ) : viewMode === 'grid' ? (
         /* ── GRID VIEW ── */
-        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
           {subcategories.map(sub => (
             <div
               key={sub.id}
@@ -660,69 +660,109 @@ function ProductPage({ subcategory, category, onBack }) {
                 </div>
               </div>
 
-              {/* Variant image grid */}
-              <div className="overflow-y-auto flex-1 p-3 sm:p-4">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {modalVariants.map(variant => {
-                    const qty = quantities[variant.id] || 0;
-                    const label = Object.values(variant.combination).join(' / ');
-                    const img = variant.image || selectedProduct.image;
+              {/* Variant list — grouped by first attribute */}
+              <div className="overflow-y-auto flex-1">
+                {(() => {
+                  const attrs = selectedProduct.attributes || [];
+                  const primaryAttr = attrs[0];
+                  const primaryAttrName = primaryAttr?.name;
 
+                  const renderRow = (variant, label) => {
+                    const qty = quantities[variant.id] || 0;
+                    const img = variant.image || selectedProduct.image;
                     return (
                       <div
                         key={variant.id}
-                        className={`rounded-xl border overflow-hidden transition-all ${
-                          qty > 0 ? 'border-primary ring-1 ring-primary/30 bg-primary/5' : 'border-border bg-white'
+                        className={`flex items-center gap-3 px-4 py-3 transition-colors ${
+                          qty > 0 ? 'bg-primary/5' : 'hover:bg-muted/20'
                         }`}
                       >
-                        {/* Variant image */}
-                        <div className="aspect-square bg-muted/20 overflow-hidden">
+                        {/* Small variant image */}
+                        <div className="w-11 h-11 rounded-lg overflow-hidden bg-muted flex-shrink-0 border">
                           {img ? (
-                            <img
-                              src={img}
-                              alt={label}
-                              className="w-full h-full object-contain p-2"
-                            />
+                            <img src={img} alt={label} className="w-full h-full object-contain p-0.5" />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center">
-                              <Package className="w-8 h-8 text-muted-foreground/30" />
+                              <Package className="w-4 h-4 text-muted-foreground/30" />
                             </div>
                           )}
                         </div>
-                        {/* Info + stepper */}
-                        <div className="p-2">
-                          <p className="text-xs font-semibold leading-tight line-clamp-2 mb-0.5">{label}</p>
-                          <p className="text-xs font-bold text-primary mb-1">₹{variant.price.toLocaleString('en-IN')}</p>
+                        {/* Label + price */}
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold leading-tight">{label}</p>
+                          <p className="text-xs font-bold text-primary mt-0.5">₹{variant.price.toLocaleString('en-IN')}</p>
                           {variant.description && (
-                            <p className="text-[10px] text-muted-foreground leading-tight line-clamp-2 mb-1.5">{variant.description}</p>
+                            <p className="text-[10px] text-muted-foreground leading-tight line-clamp-1 mt-0.5">{variant.description}</p>
                           )}
-                          <div className="flex items-center gap-1">
-                            <button
-                              onClick={() => handleQtyChange(variant.id, -1)}
-                              disabled={qty === 0}
-                              className={`h-8 w-8 rounded border flex items-center justify-center transition-colors flex-shrink-0 ${
-                                qty === 0
-                                  ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
-                                  : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
-                              }`}
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className={`flex-1 text-center text-sm font-bold tabular-nums ${qty > 0 ? 'text-primary' : 'text-muted-foreground/40'}`}>
-                              {qty}
-                            </span>
-                            <button
-                              onClick={() => handleQtyChange(variant.id, 1)}
-                              className="h-8 w-8 rounded border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors flex-shrink-0"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          </div>
+                        </div>
+                        {/* Qty stepper */}
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          <button
+                            onClick={() => handleQtyChange(variant.id, -1)}
+                            disabled={qty === 0}
+                            className={`h-9 w-9 rounded-lg border flex items-center justify-center transition-colors ${
+                              qty === 0
+                                ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
+                                : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
+                            }`}
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className={`w-7 text-center text-sm font-bold tabular-nums ${qty > 0 ? 'text-primary' : 'text-muted-foreground/40'}`}>
+                            {qty}
+                          </span>
+                          <button
+                            onClick={() => handleQtyChange(variant.id, 1)}
+                            className="h-9 w-9 rounded-lg border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
                         </div>
                       </div>
                     );
-                  })}
-                </div>
+                  };
+
+                  // Single / no attribute — flat list
+                  if (!primaryAttr || attrs.length === 1) {
+                    return (
+                      <div className="divide-y">
+                        {modalVariants.map(v =>
+                          renderRow(v, Object.values(v.combination).join(' / '))
+                        )}
+                      </div>
+                    );
+                  }
+
+                  // Multi-attribute — group by first attribute
+                  return (
+                    <div>
+                      {primaryAttr.values.map(primaryVal => {
+                        const groupVariants = modalVariants.filter(v => v.combination[primaryAttrName] === primaryVal);
+                        if (groupVariants.length === 0) return null;
+                        return (
+                          <div key={primaryVal}>
+                            {/* Group header */}
+                            <div className="px-4 py-2 bg-muted/50 border-y border-border/40">
+                              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                                {primaryAttrName}: <span className="text-foreground normal-case tracking-normal">{primaryVal}</span>
+                              </p>
+                            </div>
+                            {/* Rows in this group */}
+                            <div className="divide-y">
+                              {groupVariants.map(v => {
+                                const secondaryLabel = Object.entries(v.combination)
+                                  .filter(([k]) => k !== primaryAttrName)
+                                  .map(([, val]) => val)
+                                  .join(' / ');
+                                return renderRow(v, secondaryLabel || Object.values(v.combination).join(' / '));
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Modal footer */}
