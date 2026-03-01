@@ -1270,6 +1270,50 @@ async function handleUpdateConfiguration(name, req) {
   return jsonResponse(updated);
 }
 
+// ============ SEARCH HANDLER ============
+async function handleSearch(q) {
+  if (!q || q.trim().length < 2) {
+    return jsonResponse({ categories: [], subcategories: [], products: [] });
+  }
+  const query = q.trim().toLowerCase();
+
+  const catCol = await getCollection('categories');
+  const subCol = await getCollection('subcategories');
+  const prodCol = await getCollection('products');
+
+  const [cats, subs, prods] = await Promise.all([
+    catCol.find({ isActive: true }).toArray(),
+    subCol.find({ isActive: true }).toArray(),
+    prodCol.find({ isActive: true }).toArray(),
+  ]);
+
+  const matchCats = cats.filter(c =>
+    c.name?.toLowerCase().includes(query) ||
+    c.description?.toLowerCase().includes(query)
+  );
+
+  const matchSubs = subs.filter(s =>
+    s.name?.toLowerCase().includes(query) ||
+    s.description?.toLowerCase().includes(query)
+  );
+
+  const matchProds = prods.filter(p =>
+    p.name?.toLowerCase().includes(query) ||
+    p.description?.toLowerCase().includes(query) ||
+    p.code?.toLowerCase().includes(query) ||
+    (p.variants || []).some(v =>
+      v.sku?.toLowerCase().includes(query) ||
+      Object.values(v.combination || {}).some(val => String(val).toLowerCase().includes(query))
+    )
+  );
+
+  return jsonResponse({
+    categories: matchCats.slice(0, 8),
+    subcategories: matchSubs.slice(0, 8),
+    products: matchProds.slice(0, 20),
+  });
+}
+
 // ============ ADMIN STATS ============
 async function handleGetStats() {
   const categories = await getCollection('categories');
@@ -1373,6 +1417,10 @@ export async function GET(request, { params }) {
 
     if (path[0] === 'configurations' && path[1]) {
       return handleGetConfiguration(path[1]);
+    }
+
+    if (path[0] === 'search') {
+      return handleSearch(searchParams.get('q'));
     }
 
     return jsonResponse({ error: 'Not found' }, 404);

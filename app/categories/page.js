@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import {
   ShoppingCart, Package, User, MapPin, ChevronLeft, Plus, Minus,
   Trash2, LogOut, Settings, ShoppingBag, Grid, Menu, X,
-  CheckCircle, Eye, LayoutGrid, List, ChevronRight, Download, Share, Pencil
+  CheckCircle, Eye, LayoutGrid, List, ChevronRight, Download, Share, Pencil, Search
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 import { calculateOrderPricing } from '@/lib/pricing-config';
@@ -232,6 +232,10 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin, onEditProfile }) {
             <Button variant="ghost" size="sm" onClick={() => onNavigate('orders')} className="hidden sm:flex">
               <ShoppingBag className="w-4 h-4 mr-2" /> My Orders
             </Button>
+            <Button variant="ghost" size="icon" title="Search" onClick={() => onNavigate('search')}
+              className={currentPage === 'search' ? 'bg-muted' : ''}>
+              <Search className="w-5 h-5" />
+            </Button>
             <Button variant="ghost" size="icon" className="relative" onClick={() => onNavigate('cart')}>
               <ShoppingCart className="w-5 h-5" />
               {cartCount > 0 && (
@@ -265,6 +269,10 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin, onEditProfile }) {
               <Button variant={currentPage === 'orders' ? 'secondary' : 'ghost'} className="justify-start"
                 onClick={() => { onNavigate('orders'); setMenuOpen(false); }}>
                 <ShoppingBag className="w-4 h-4 mr-2" /> My Orders
+              </Button>
+              <Button variant={currentPage === 'search' ? 'secondary' : 'ghost'} className="justify-start"
+                onClick={() => { onNavigate('search'); setMenuOpen(false); }}>
+                <Search className="w-4 h-4 mr-2" /> Search
               </Button>
               <Button variant="ghost" className="justify-start"
                 onClick={() => { onEditProfile(); setMenuOpen(false); }}>
@@ -1619,6 +1627,343 @@ function OrdersPage({ onBack }) {
   );
 }
 
+// ============ SEARCH PAGE ============
+function SearchPage({ onSelectCategory, onSelectSubcategory }) {
+  const { addBulkCartItems } = useApp();
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [quantities, setQuantities] = useState({});
+  const [selectedBundle, setSelectedBundle] = useState({});
+
+  // Debounced search — fires 350 ms after the user stops typing
+  useEffect(() => {
+    if (!query.trim() || query.trim().length < 2) { setResults(null); setLoading(false); return; }
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const data = await api.get(`/search?q=${encodeURIComponent(query.trim())}`);
+        setResults(data);
+      } catch {
+        toast.error('Search failed');
+      }
+      setLoading(false);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const handleQtyChange = (variantId, delta) => {
+    setQuantities(prev => ({ ...prev, [variantId]: Math.max(0, (prev[variantId] || 0) + delta) }));
+  };
+
+  const modalVariants = selectedProduct
+    ? (selectedProduct.variants || []).filter(v =>
+        v.isActive !== false && v.combination && Object.keys(v.combination).length > 0
+      )
+    : [];
+
+  const modalItemCount = modalVariants.reduce((s, v) => s + (quantities[v.id] || 0), 0);
+  const modalTotal = modalVariants.reduce((s, v) => s + v.price * (quantities[v.id] || 0), 0);
+
+  const handleAddToCart = () => {
+    const cartItems = [];
+    for (const [variantId, qty] of Object.entries(quantities)) {
+      if (qty <= 0 || !selectedProduct) continue;
+      const variant = modalVariants.find(v => v.id === variantId);
+      if (!variant) continue;
+      const combinationLabel = Object.values(variant.combination || {}).join(' / ') || 'Default';
+      cartItems.push({
+        productId: selectedProduct.id,
+        productName: selectedProduct.name,
+        variantId: variant.id,
+        combination: variant.combination || {},
+        combinationLabel,
+        sku: variant.sku || '',
+        variantName: combinationLabel,
+        price: variant.price,
+        quantity: qty,
+        image: variant.image || selectedProduct.image,
+        bundleSizes: Array.isArray(variant.bundle) && variant.bundle.length > 0 ? variant.bundle : null,
+      });
+    }
+    if (!cartItems.length) { toast.error('Set quantity for at least one variant'); return; }
+    addBulkCartItems(cartItems);
+    setQuantities({});
+    setSelectedBundle({});
+    setSelectedProduct(null);
+  };
+
+  const closeModal = () => { setSelectedProduct(null); setQuantities({}); setSelectedBundle({}); };
+
+  // Variant row renderer (flat — no nesting needed for search modal)
+  const renderVariantRow = (variant) => {
+    const qty = quantities[variant.id] || 0;
+    const label = Object.values(variant.combination || {}).join(' / ') || 'Default';
+    const img = variant.image || selectedProduct?.image;
+    const bundleSizes = Array.isArray(variant.bundle) && variant.bundle.length > 0 ? variant.bundle : null;
+    const effectiveBundle = bundleSizes ? (selectedBundle[variant.id] || bundleSizes[0]) : 1;
+    return (
+      <div key={variant.id} className={`flex items-center gap-3 px-4 py-3 transition-colors ${qty > 0 ? 'bg-primary/5' : 'hover:bg-muted/20'}`}>
+        <div className="w-11 h-11 rounded-lg overflow-hidden bg-muted flex-shrink-0 border">
+          {img ? (
+            <img src={img} alt={label} className="w-full h-full object-contain p-0.5" />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center">
+              <Package className="w-4 h-4 text-muted-foreground/30" />
+            </div>
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold leading-tight">{label}</p>
+          <p className="text-xs font-bold text-primary mt-0.5">₹{variant.price.toLocaleString('en-IN')}</p>
+          {variant.description && <p className="text-[10px] text-muted-foreground leading-tight line-clamp-1 mt-0.5">{variant.description}</p>}
+        </div>
+        <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+          {bundleSizes && (
+            <Select value={String(effectiveBundle)} onValueChange={(val) => {
+              setSelectedBundle(prev => ({ ...prev, [variant.id]: Number(val) }));
+              setQuantities(prev => ({ ...prev, [variant.id]: 0 }));
+            }}>
+              <SelectTrigger className="h-7 text-xs w-full border-primary/30"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {bundleSizes.map(size => <SelectItem key={size} value={String(size)}>Bundle of {size}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+          <div className="flex items-center gap-1.5">
+            <button onClick={() => handleQtyChange(variant.id, -effectiveBundle)} disabled={qty === 0}
+              className={`h-9 w-9 rounded-lg border flex items-center justify-center transition-colors ${qty === 0 ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30' : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'}`}>
+              <Minus className="w-3 h-3" />
+            </button>
+            {bundleSizes ? (
+              <div className={`w-14 h-9 flex items-center justify-center text-sm font-bold tabular-nums border rounded-lg ${qty > 0 ? 'text-primary border-primary/40 bg-primary/5' : 'text-muted-foreground/50 border-border bg-white'}`}>
+                {qty}
+              </div>
+            ) : (
+              <input type="number" min="0" value={qty === 0 ? '' : qty} placeholder="0"
+                onChange={(e) => { const val = Math.max(0, parseInt(e.target.value, 10) || 0); setQuantities(prev => ({ ...prev, [variant.id]: val })); }}
+                onFocus={(e) => e.target.select()}
+                className={`w-14 h-9 text-center text-sm font-bold tabular-nums border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${qty > 0 ? 'text-primary border-primary/40 bg-primary/5' : 'text-muted-foreground/50 border-border bg-white'}`}
+              />
+            )}
+            <button onClick={() => handleQtyChange(variant.id, effectiveBundle)}
+              className="h-9 w-9 rounded-lg border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors">
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const hasResults = results && (results.categories.length + results.subcategories.length + results.products.length) > 0;
+
+  return (
+    <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6">
+      {/* Search input */}
+      <div className="relative mb-5">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+        <input
+          autoFocus
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search categories, products, SKUs…"
+          className="w-full h-11 pl-9 pr-10 border rounded-xl bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-sm"
+        />
+        {query && (
+          <button className="absolute right-3 top-1/2 -translate-y-1/2 p-1" onClick={() => setQuery('')}>
+            <X className="w-4 h-4 text-muted-foreground" />
+          </button>
+        )}
+      </div>
+
+      {/* Empty prompt */}
+      {(!query.trim() || query.trim().length < 2) && !loading && (
+        <div className="text-center py-20 text-muted-foreground">
+          <Search className="w-14 h-14 mx-auto mb-4 opacity-20" />
+          <p className="font-medium text-base">What are you looking for?</p>
+          <p className="text-sm mt-1">Type at least 2 characters to search</p>
+        </div>
+      )}
+
+      {/* Loading */}
+      {loading && (
+        <div className="flex justify-center py-16">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        </div>
+      )}
+
+      {/* No results */}
+      {!loading && results && !hasResults && (
+        <div className="text-center py-20 text-muted-foreground">
+          <p className="font-semibold text-base">No results for &ldquo;{query}&rdquo;</p>
+          <p className="text-sm mt-1">Try a different keyword</p>
+        </div>
+      )}
+
+      {/* Results */}
+      {!loading && hasResults && (
+        <div className="space-y-7">
+          {/* Categories */}
+          {results.categories.length > 0 && (
+            <section>
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
+                Categories <span className="ml-1 text-primary">{results.categories.length}</span>
+              </h3>
+              <div className="space-y-2">
+                {results.categories.map(cat => (
+                  <div key={cat.id}
+                    className="flex items-center gap-3 p-3 bg-white rounded-xl border cursor-pointer hover:border-primary/40 hover:shadow-sm transition-all active:bg-muted/50"
+                    onClick={() => onSelectCategory(cat)}>
+                    <div className="w-11 h-11 rounded-lg overflow-hidden flex-shrink-0 bg-muted">
+                      <img src={cat.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=100'}
+                        alt={cat.name} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-sm">{cat.name}</p>
+                      {cat.description && <p className="text-xs text-muted-foreground truncate">{cat.description}</p>}
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Subcategories */}
+          {results.subcategories.length > 0 && (
+            <section>
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
+                Subcategories <span className="ml-1 text-primary">{results.subcategories.length}</span>
+              </h3>
+              <div className="space-y-2">
+                {results.subcategories.map(sub => (
+                  <div key={sub.id}
+                    className="flex items-center gap-3 p-3 bg-white rounded-xl border cursor-pointer hover:border-primary/40 hover:shadow-sm transition-all active:bg-muted/50"
+                    onClick={() => onSelectSubcategory(sub)}>
+                    <div className="w-11 h-11 rounded-lg overflow-hidden flex-shrink-0 bg-muted">
+                      {sub.image ? (
+                        <img src={sub.image} alt={sub.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-primary/10">
+                          <Package className="w-5 h-5 text-primary/50" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-sm">{sub.name}</p>
+                      {sub.categoryName && <p className="text-xs text-muted-foreground">{sub.categoryName}</p>}
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Products */}
+          {results.products.length > 0 && (
+            <section>
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
+                Products <span className="ml-1 text-primary">{results.products.length}</span>
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+                {results.products.map(product => {
+                  const activeVariants = (product.variants || []).filter(v =>
+                    v.isActive !== false && v.combination && Object.keys(v.combination).length > 0
+                  );
+                  if (!activeVariants.length) return null;
+                  const minPrice = Math.min(...activeVariants.map(v => v.price));
+                  const selectedCount = activeVariants.reduce((s, v) => s + (quantities[v.id] || 0), 0);
+                  return (
+                    <div key={product.id}
+                      className={`relative cursor-pointer rounded-xl border bg-white shadow-sm hover:shadow-md transition-all active:scale-95 overflow-hidden ${selectedCount > 0 ? 'border-primary/60 ring-1 ring-primary/20' : 'border-border hover:border-primary/40'}`}
+                      onClick={() => setSelectedProduct(product)}>
+                      {selectedCount > 0 && (
+                        <div className="absolute top-2 right-2 z-10 bg-primary text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center shadow">
+                          {selectedCount}
+                        </div>
+                      )}
+                      <div className="aspect-square overflow-hidden bg-muted/20">
+                        <img src={product.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=300'}
+                          alt={product.name} className="w-full h-full object-contain p-2" />
+                      </div>
+                      <div className="p-2.5 border-t bg-white">
+                        <h3 className="text-xs sm:text-sm font-semibold leading-tight line-clamp-2 mb-1">{product.name}</h3>
+                        {product.subcategoryName && (
+                          <p className="text-[10px] text-muted-foreground mb-1">{product.subcategoryName}</p>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          From <span className="text-primary font-bold">₹{minPrice.toLocaleString('en-IN')}</span>
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Product modal */}
+      <Dialog open={!!selectedProduct} onOpenChange={(o) => { if (!o) closeModal(); }}>
+        <DialogContent className="max-w-lg w-full p-0 gap-0 max-h-[90vh] flex flex-col" onOpenAutoFocus={(e) => e.preventDefault()}>
+          {selectedProduct && (
+            <>
+              {/* Hero image + name */}
+              <div className="flex-shrink-0">
+                <div className="w-full h-44 sm:h-56 bg-muted/20 overflow-hidden flex items-center justify-center">
+                  <img src={selectedProduct.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600'}
+                    alt={selectedProduct.name} className="max-w-full max-h-full object-contain" />
+                </div>
+                <div className="px-4 py-3 border-b bg-white">
+                  <h3 className="font-bold text-base sm:text-lg leading-tight">{selectedProduct.name}</h3>
+                  {selectedProduct.subcategoryName && (
+                    <p className="text-xs text-muted-foreground mt-0.5">{selectedProduct.subcategoryName}</p>
+                  )}
+                  {selectedProduct.description ? (
+                    <p className="text-sm text-muted-foreground mt-1 line-clamp-3">{selectedProduct.description}</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground mt-0.5">Select quantities for each variant below</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Flat variant list */}
+              <div className="overflow-y-auto flex-1 divide-y">
+                {modalVariants.map(v => renderVariantRow(v))}
+              </div>
+
+              {/* Footer */}
+              <div className="border-t p-4 flex-shrink-0 bg-white">
+                <div className="flex items-center gap-3">
+                  {modalItemCount > 0 && (
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs text-muted-foreground leading-none mb-0.5">
+                        {modalItemCount} item{modalItemCount !== 1 ? 's' : ''} selected
+                      </p>
+                      <p className="font-bold text-primary tabular-nums">₹{modalTotal.toLocaleString('en-IN')}</p>
+                    </div>
+                  )}
+                  <Button
+                    className={`h-11 ${modalItemCount === 0 ? 'w-full' : 'flex-shrink-0 px-8'}`}
+                    variant={modalItemCount === 0 ? 'outline' : 'default'}
+                    onClick={modalItemCount === 0 ? closeModal : handleAddToCart}>
+                    {modalItemCount === 0 ? 'Close' : 'Add to Cart'}
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 // ============ SHOP VIEW (main page component) ============
 export default function CategoriesPage() {
   const { user, logout, isLoading } = useApp();
@@ -1662,6 +2007,17 @@ export default function CategoriesPage() {
 
   const renderPage = () => {
     switch (page) {
+      case 'search':
+        return (
+          <SearchPage
+            onSelectCategory={(cat) => { setSelectedCategory(cat); setPage('subcategories'); }}
+            onSelectSubcategory={(sub) => {
+              setSelectedCategory({ id: sub.categoryId, name: sub.categoryName });
+              setSelectedSubcategory(sub);
+              setPage('products');
+            }}
+          />
+        );
       case 'categories':
         return (
           <CategoryPage onSelectCategory={(cat) => { setSelectedCategory(cat); setPage('subcategories'); }} />
