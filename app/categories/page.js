@@ -660,13 +660,12 @@ function ProductPage({ subcategory, category, onBack }) {
                 </div>
               </div>
 
-              {/* Variant list — grouped by first attribute */}
+              {/* Variant list — N-level recursive nesting (1, 2, 3+ attributes) */}
               <div className="overflow-y-auto flex-1">
                 {(() => {
                   const attrs = selectedProduct.attributes || [];
-                  const primaryAttr = attrs[0];
-                  const primaryAttrName = primaryAttr?.name;
 
+                  // Leaf row: small image + label + price + stepper
                   const renderRow = (variant, label) => {
                     const qty = quantities[variant.id] || 0;
                     const img = variant.image || selectedProduct.image;
@@ -677,7 +676,6 @@ function ProductPage({ subcategory, category, onBack }) {
                           qty > 0 ? 'bg-primary/5' : 'hover:bg-muted/20'
                         }`}
                       >
-                        {/* Small variant image */}
                         <div className="w-11 h-11 rounded-lg overflow-hidden bg-muted flex-shrink-0 border">
                           {img ? (
                             <img src={img} alt={label} className="w-full h-full object-contain p-0.5" />
@@ -687,7 +685,6 @@ function ProductPage({ subcategory, category, onBack }) {
                             </div>
                           )}
                         </div>
-                        {/* Label + price */}
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold leading-tight">{label}</p>
                           <p className="text-xs font-bold text-primary mt-0.5">₹{variant.price.toLocaleString('en-IN')}</p>
@@ -695,7 +692,6 @@ function ProductPage({ subcategory, category, onBack }) {
                             <p className="text-[10px] text-muted-foreground leading-tight line-clamp-1 mt-0.5">{variant.description}</p>
                           )}
                         </div>
-                        {/* Qty stepper */}
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           <button
                             onClick={() => handleQtyChange(variant.id, -1)}
@@ -722,46 +718,66 @@ function ProductPage({ subcategory, category, onBack }) {
                     );
                   };
 
-                  // Single / no attribute — flat list
-                  if (!primaryAttr || attrs.length === 1) {
+                  // Depth-indexed styles for nested group headers
+                  const depthStyles = [
+                    { bg: 'bg-muted/50', border: 'border-border/40', pl: 'pl-4', text: 'text-[11px]', dot: 'w-2 h-2' },
+                    { bg: 'bg-muted/30', border: 'border-border/25', pl: 'pl-7', text: 'text-[10px]', dot: 'w-1.5 h-1.5' },
+                    { bg: 'bg-muted/15', border: 'border-border/15', pl: 'pl-10', text: 'text-[10px]', dot: 'w-1 h-1' },
+                  ];
+
+                  // Recursively renders groups. At the leaf attribute, renders rows.
+                  const renderGroup = (variants, attrList, depth) => {
+                    if (!attrList.length || !variants.length) return null;
+                    const attr = attrList[0];
+                    const rest = attrList.slice(1);
+                    const s = depthStyles[Math.min(depth, depthStyles.length - 1)];
+
+                    if (rest.length === 0) {
+                      // Leaf level — render a row per variant
+                      return (
+                        <div className="divide-y">
+                          {attr.values.map(val => {
+                            const matched = variants.filter(v => v.combination[attr.name] === val);
+                            return matched.map(v => renderRow(v, val));
+                          })}
+                        </div>
+                      );
+                    }
+
+                    // Intermediate level — render collapsible group headers
+                    return (
+                      <div>
+                        {attr.values.map(val => {
+                          const group = variants.filter(v => v.combination[attr.name] === val);
+                          if (!group.length) return null;
+                          return (
+                            <div key={val}>
+                              <div className={`flex items-center gap-2 pr-4 py-2 ${s.pl} ${s.bg} border-y ${s.border}`}>
+                                <div className={`${s.dot} rounded-full bg-primary/40 flex-shrink-0`} />
+                                <p className={`${s.text} font-bold text-muted-foreground uppercase tracking-wider`}>
+                                  {attr.name}:&nbsp;<span className="text-foreground normal-case tracking-normal font-semibold">{val}</span>
+                                </p>
+                              </div>
+                              {renderGroup(group, rest, depth + 1)}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  };
+
+                  // No attributes — flat list
+                  if (!attrs.length) {
                     return (
                       <div className="divide-y">
                         {modalVariants.map(v =>
-                          renderRow(v, Object.values(v.combination).join(' / '))
+                          renderRow(v, Object.values(v.combination).join(' / ') || 'Default')
                         )}
                       </div>
                     );
                   }
 
-                  // Multi-attribute — group by first attribute
-                  return (
-                    <div>
-                      {primaryAttr.values.map(primaryVal => {
-                        const groupVariants = modalVariants.filter(v => v.combination[primaryAttrName] === primaryVal);
-                        if (groupVariants.length === 0) return null;
-                        return (
-                          <div key={primaryVal}>
-                            {/* Group header */}
-                            <div className="px-4 py-2 bg-muted/50 border-y border-border/40">
-                              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                                {primaryAttrName}: <span className="text-foreground normal-case tracking-normal">{primaryVal}</span>
-                              </p>
-                            </div>
-                            {/* Rows in this group */}
-                            <div className="divide-y">
-                              {groupVariants.map(v => {
-                                const secondaryLabel = Object.entries(v.combination)
-                                  .filter(([k]) => k !== primaryAttrName)
-                                  .map(([, val]) => val)
-                                  .join(' / ');
-                                return renderRow(v, secondaryLabel || Object.values(v.combination).join(' / '));
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
+                  return renderGroup(modalVariants, attrs, 0);
                 })()}
               </div>
 
