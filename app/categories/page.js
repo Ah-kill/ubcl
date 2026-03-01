@@ -641,21 +641,21 @@ function ProductPage({ subcategory, category, onBack }) {
         <DialogContent className="max-w-lg w-full p-0 gap-0 max-h-[90vh] flex flex-col">
           {selectedProduct && (
             <>
-              {/* Modal header */}
-              <div className="flex items-center gap-3 p-4 border-b flex-shrink-0">
-                <div className="w-12 h-12 rounded-lg overflow-hidden bg-muted border flex-shrink-0">
+              {/* Modal hero image */}
+              <div className="flex-shrink-0">
+                <div className="w-full h-44 sm:h-56 bg-muted/20 overflow-hidden flex items-center justify-center">
                   <img
-                    src={selectedProduct.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200'}
+                    src={selectedProduct.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600'}
                     alt={selectedProduct.name}
-                    className="w-full h-full object-contain p-1"
+                    className="max-w-full max-h-full object-contain"
                   />
                 </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="font-bold text-sm sm:text-base leading-tight line-clamp-1">{selectedProduct.name}</h3>
+                <div className="px-4 py-3 border-b bg-white">
+                  <h3 className="font-bold text-base sm:text-lg leading-tight">{selectedProduct.name}</h3>
                   {selectedProduct.description ? (
-                    <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">{selectedProduct.description}</p>
+                    <p className="text-sm text-muted-foreground mt-1 line-clamp-3">{selectedProduct.description}</p>
                   ) : (
-                    <p className="text-xs text-muted-foreground">Select quantities for each variant</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Select quantities for each variant below</p>
                   )}
                 </div>
               </div>
@@ -704,9 +704,20 @@ function ProductPage({ subcategory, category, onBack }) {
                           >
                             <Minus className="w-3 h-3" />
                           </button>
-                          <span className={`w-7 text-center text-sm font-bold tabular-nums ${qty > 0 ? 'text-primary' : 'text-muted-foreground/40'}`}>
-                            {qty}
-                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            value={qty === 0 ? '' : qty}
+                            placeholder="0"
+                            onChange={(e) => {
+                              const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                              setQuantities(prev => ({ ...prev, [variant.id]: val }));
+                            }}
+                            onFocus={(e) => e.target.select()}
+                            className={`w-14 h-9 text-center text-sm font-bold tabular-nums border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                              qty > 0 ? 'text-primary border-primary/40 bg-primary/5' : 'text-muted-foreground/50 border-border bg-white'
+                            }`}
+                          />
                           <button
                             onClick={() => handleQtyChange(variant.id, 1)}
                             className="h-9 w-9 rounded-lg border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors"
@@ -866,7 +877,19 @@ function CartPage({ onCheckout, onBack }) {
                         onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity - 1)}>
                         <Minus className="w-3 h-3" />
                       </Button>
-                      <span className="w-8 text-center font-medium">{item.quantity}</span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={item.quantity}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          if (!isNaN(val) && val >= 1) {
+                            updateCartQuantity(item.productId, item.variantId, val);
+                          }
+                        }}
+                        onFocus={(e) => e.target.select()}
+                        className="w-14 h-9 text-center font-medium border rounded-md focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
                       <Button variant="outline" size="icon" className="h-9 w-9"
                         onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
                         <Plus className="w-3 h-3" />
