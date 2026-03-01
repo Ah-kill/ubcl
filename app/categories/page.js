@@ -474,6 +474,8 @@ function ProductPage({ subcategory, category, onBack }) {
   const [selectedProduct, setSelectedProduct] = useState(null);
   // variantId → qty across the entire page (persists across modal open/close)
   const [quantities, setQuantities] = useState({});
+  // variantId → currently selected bundle size (only for variants with bundle)
+  const [selectedBundle, setSelectedBundle] = useState({});
 
   useEffect(() => {
     let cancelled = false;
@@ -515,6 +517,7 @@ function ProductPage({ subcategory, category, onBack }) {
         price: variant.price,
         quantity: qty,
         image: variant.image || product.image,
+        bundleSizes: Array.isArray(variant.bundle) && variant.bundle.length > 0 ? variant.bundle : null,
       });
     }
     if (!cartItems.length) { toast.error('Set quantity for at least one variant'); return; }
@@ -669,6 +672,10 @@ function ProductPage({ subcategory, category, onBack }) {
                   const renderRow = (variant, label) => {
                     const qty = quantities[variant.id] || 0;
                     const img = variant.image || selectedProduct.image;
+                    const bundleSizes = Array.isArray(variant.bundle) && variant.bundle.length > 0 ? variant.bundle : null;
+                    const effectiveBundle = bundleSizes
+                      ? (selectedBundle[variant.id] || bundleSizes[0])
+                      : 1;
                     return (
                       <div
                         key={variant.id}
@@ -692,38 +699,71 @@ function ProductPage({ subcategory, category, onBack }) {
                             <p className="text-[10px] text-muted-foreground leading-tight line-clamp-1 mt-0.5">{variant.description}</p>
                           )}
                         </div>
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                          <button
-                            onClick={() => handleQtyChange(variant.id, -1)}
-                            disabled={qty === 0}
-                            className={`h-9 w-9 rounded-lg border flex items-center justify-center transition-colors ${
-                              qty === 0
-                                ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
-                                : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
-                            }`}
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <input
-                            type="number"
-                            min="0"
-                            value={qty === 0 ? '' : qty}
-                            placeholder="0"
-                            onChange={(e) => {
-                              const val = Math.max(0, parseInt(e.target.value, 10) || 0);
-                              setQuantities(prev => ({ ...prev, [variant.id]: val }));
-                            }}
-                            onFocus={(e) => e.target.select()}
-                            className={`w-14 h-9 text-center text-sm font-bold tabular-nums border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
-                              qty > 0 ? 'text-primary border-primary/40 bg-primary/5' : 'text-muted-foreground/50 border-border bg-white'
-                            }`}
-                          />
-                          <button
-                            onClick={() => handleQtyChange(variant.id, 1)}
-                            className="h-9 w-9 rounded-lg border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
+                        <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                          {/* Bundle size dropdown — only shown when bundles are configured */}
+                          {bundleSizes && (
+                            <Select
+                              value={String(effectiveBundle)}
+                              onValueChange={(val) => {
+                                setSelectedBundle(prev => ({ ...prev, [variant.id]: Number(val) }));
+                                setQuantities(prev => ({ ...prev, [variant.id]: 0 }));
+                              }}
+                            >
+                              <SelectTrigger className="h-7 text-xs w-full border-primary/30">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {bundleSizes.map(size => (
+                                  <SelectItem key={size} value={String(size)}>
+                                    Bundle of {size}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => handleQtyChange(variant.id, -effectiveBundle)}
+                              disabled={qty === 0}
+                              className={`h-9 w-9 rounded-lg border flex items-center justify-center transition-colors ${
+                                qty === 0
+                                  ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
+                                  : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
+                              }`}
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            {bundleSizes ? (
+                              /* Bundle mode: show qty as plain display (no manual input) */
+                              <div className={`w-14 h-9 flex items-center justify-center text-sm font-bold tabular-nums border rounded-lg ${
+                                qty > 0 ? 'text-primary border-primary/40 bg-primary/5' : 'text-muted-foreground/50 border-border bg-white'
+                              }`}>
+                                {qty === 0 ? '0' : qty}
+                              </div>
+                            ) : (
+                              /* Normal mode: editable input */
+                              <input
+                                type="number"
+                                min="0"
+                                value={qty === 0 ? '' : qty}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                  setQuantities(prev => ({ ...prev, [variant.id]: val }));
+                                }}
+                                onFocus={(e) => e.target.select()}
+                                className={`w-14 h-9 text-center text-sm font-bold tabular-nums border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                  qty > 0 ? 'text-primary border-primary/40 bg-primary/5' : 'text-muted-foreground/50 border-border bg-white'
+                                }`}
+                              />
+                            )}
+                            <button
+                              onClick={() => handleQtyChange(variant.id, effectiveBundle)}
+                              className="h-9 w-9 rounded-lg border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -823,6 +863,8 @@ function ProductPage({ subcategory, category, onBack }) {
 // ============ CART PAGE ============
 function CartPage({ onCheckout, onBack }) {
   const { cart, updateCartQuantity, removeFromCart, cartTotal } = useApp();
+  // variantId → selected bundle size for items that have bundleSizes
+  const [cartBundleSize, setCartBundleSize] = useState({});
 
   if (cart.length === 0) {
     return (
@@ -872,28 +914,64 @@ function CartPage({ onCheckout, onBack }) {
                     </Button>
                   </div>
                   <div className="flex items-center justify-between mt-2">
-                    <div className="flex items-center gap-2">
-                      <Button variant="outline" size="icon" className="h-9 w-9"
-                        onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity - 1)}>
-                        <Minus className="w-3 h-3" />
-                      </Button>
-                      <input
-                        type="number"
-                        min="1"
-                        value={item.quantity}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          if (!isNaN(val) && val >= 1) {
-                            updateCartQuantity(item.productId, item.variantId, val);
-                          }
-                        }}
-                        onFocus={(e) => e.target.select()}
-                        className="w-14 h-9 text-center font-medium border rounded-md focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                      />
-                      <Button variant="outline" size="icon" className="h-9 w-9"
-                        onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
-                        <Plus className="w-3 h-3" />
-                      </Button>
+                    <div className="flex flex-col gap-1.5">
+                      {/* Bundle size dropdown — only for items with bundle sizes */}
+                      {item.bundleSizes && item.bundleSizes.length > 0 && (
+                        <Select
+                          value={String(cartBundleSize[item.variantId] || item.bundleSizes[0])}
+                          onValueChange={(val) => {
+                            setCartBundleSize(prev => ({ ...prev, [item.variantId]: Number(val) }));
+                          }}
+                        >
+                          <SelectTrigger className="h-7 text-xs w-36 border-primary/30">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {item.bundleSizes.map(size => (
+                              <SelectItem key={size} value={String(size)}>
+                                Bundle of {size}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                      <div className="flex items-center gap-2">
+                        {(() => {
+                          const hasBundles = item.bundleSizes && item.bundleSizes.length > 0;
+                          const step = hasBundles ? (cartBundleSize[item.variantId] || item.bundleSizes[0]) : 1;
+                          return (
+                            <>
+                              <Button variant="outline" size="icon" className="h-9 w-9"
+                                onClick={() => updateCartQuantity(item.productId, item.variantId, Math.max(0, item.quantity - step))}>
+                                <Minus className="w-3 h-3" />
+                              </Button>
+                              {hasBundles ? (
+                                <div className="w-14 h-9 flex items-center justify-center font-medium border rounded-md bg-muted/30 text-sm tabular-nums">
+                                  {item.quantity}
+                                </div>
+                              ) : (
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={item.quantity}
+                                  onChange={(e) => {
+                                    const val = parseInt(e.target.value, 10);
+                                    if (!isNaN(val) && val >= 1) {
+                                      updateCartQuantity(item.productId, item.variantId, val);
+                                    }
+                                  }}
+                                  onFocus={(e) => e.target.select()}
+                                  className="w-14 h-9 text-center font-medium border rounded-md focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                />
+                              )}
+                              <Button variant="outline" size="icon" className="h-9 w-9"
+                                onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity + step)}>
+                                <Plus className="w-3 h-3" />
+                              </Button>
+                            </>
+                          );
+                        })()}
+                      </div>
                     </div>
                     <p className="font-bold">₹{item.price * item.quantity}</p>
                   </div>

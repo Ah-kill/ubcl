@@ -81,7 +81,7 @@ export default function AdminPage() {
   const [productForm, setProductForm] = useState({
     code: '', name: '', description: '', image: '', subcategoryId: '',
     attributes: [{ name: '', values: '' }],
-    variants: [{ sku: '', combination: {}, price: '', image: '', isActive: true }]
+    variants: [{ sku: '', combination: {}, price: '', image: '', bundle: '', isActive: true }]
   });
 
   // Auth guard
@@ -328,14 +328,16 @@ export default function AdminPage() {
         attributes: (product.attributes || []).map(a => ({ name: a.name, values: (a.values || []).join(', ') })),
         variants: (product.variants || []).map(v => ({
           id: v.id, sku: v.sku || '', combination: { ...(v.combination || {}) },
-          price: v.price, image: v.image || '', description: v.description || '', isActive: v.isActive !== false
+          price: v.price, image: v.image || '', description: v.description || '',
+          bundle: Array.isArray(v.bundle) && v.bundle.length > 0 ? v.bundle.join(', ') : (v.bundle || ''),
+          isActive: v.isActive !== false
         }))
       });
     } else {
       setProductForm({
         code: '', name: '', description: '', image: '', subcategoryId: '',
         attributes: [{ name: '', values: '' }],
-        variants: [{ sku: '', combination: {}, price: '', image: '', description: '', isActive: true }]
+        variants: [{ sku: '', combination: {}, price: '', image: '', description: '', bundle: '', isActive: true }]
       });
     }
     setShowProductModal(true);
@@ -350,7 +352,7 @@ export default function AdminPage() {
 
   // Variant row helpers
   const addVariantRow = () => setProductForm(prev => ({
-    ...prev, variants: [...prev.variants, { sku: '', combination: {}, price: '', image: '', description: '', isActive: true }]
+    ...prev, variants: [...prev.variants, { sku: '', combination: {}, price: '', image: '', description: '', bundle: '', isActive: true }]
   }));
   const removeVariantRow = (i) => setProductForm(prev => ({ ...prev, variants: prev.variants.filter((_, idx) => idx !== i) }));
   const updateVariantRow = (i, field, value) => setProductForm(prev => ({
@@ -377,7 +379,7 @@ export default function AdminPage() {
       ...prev,
       variants: combos.map(combination => {
         const match = existing.find(v => JSON.stringify(v.combination) === JSON.stringify(combination));
-        return match || { sku: '', combination, price: '', image: '', description: '', isActive: true };
+        return match || { sku: '', combination, price: '', image: '', description: '', bundle: '', isActive: true };
       })
     }));
     toast.success(`Generated ${combos.length} combination${combos.length !== 1 ? 's' : ''}`);
@@ -389,9 +391,14 @@ export default function AdminPage() {
     const attributes = productForm.attributes
       .filter(a => a.name.trim() && a.values.trim())
       .map(a => ({ name: a.name.trim(), values: a.values.split(',').map(v => v.trim()).filter(Boolean) }));
+    const parseBundle = (str) => {
+      if (!str) return null;
+      const parts = String(str).split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n) && n > 0);
+      return parts.length > 0 ? parts : null;
+    };
     const variants = productForm.variants
       .filter(v => v.price !== '' && v.price !== null && v.price !== undefined && String(v.price) !== '')
-      .map(v => ({ ...(v.id ? { id: v.id } : {}), sku: v.sku || '', combination: v.combination || {}, price: Number(v.price), image: v.image || '', isActive: v.isActive !== false }));
+      .map(v => ({ ...(v.id ? { id: v.id } : {}), sku: v.sku || '', combination: v.combination || {}, price: Number(v.price), bundle: parseBundle(v.bundle), image: v.image || '', isActive: v.isActive !== false }));
     if (variants.length === 0) { toast.error('At least one variant with a price is required'); return; }
     setModalSaving(true);
     try {
@@ -1630,6 +1637,13 @@ export default function AdminPage() {
                         <Input className="h-8 text-xs font-mono" placeholder="SKU-001" value={variant.sku}
                           onChange={(e) => updateVariantRow(i, 'sku', e.target.value.toUpperCase())} />
                       </div>
+                    </div>
+
+                    {/* Bundle sizes */}
+                    <div className="space-y-1">
+                      <Label className="text-xs">Bundle Sizes <span className="text-muted-foreground font-normal">(optional, e.g. 2,4,6)</span></Label>
+                      <Input className="h-8 text-xs" placeholder="e.g. 2,4,6 — leave empty for normal qty" value={variant.bundle || ''}
+                        onChange={(e) => updateVariantRow(i, 'bundle', e.target.value)} />
                     </div>
 
                     {/* Variant image */}

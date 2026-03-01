@@ -827,13 +827,13 @@ async function handleExport() {
     if (variants.length === 0) {
       const row = { ...base };
       for (const col of attrCols) row[col] = '';
-      row.Price = ''; row.SKU = ''; row.VariantImage = ''; row.VariantDescription = ''; row.isActive = p.isActive !== false;
+      row.Price = ''; row.SKU = ''; row.Bundle = ''; row.VariantImage = ''; row.VariantDescription = ''; row.isActive = p.isActive !== false;
       prodRows.push(row);
     } else {
       for (const v of variants) {
         const row = { ...base };
         for (const col of attrCols) row[col] = v.combination?.[col] ?? '';
-        row.Price = v.price ?? ''; row.SKU = v.sku || ''; row.VariantImage = v.image || ''; row.VariantDescription = v.description || ''; row.isActive = v.isActive !== false;
+        row.Price = v.price ?? ''; row.SKU = v.sku || ''; row.Bundle = Array.isArray(v.bundle) && v.bundle.length > 0 ? v.bundle.join(',') : ''; row.VariantImage = v.image || ''; row.VariantDescription = v.description || ''; row.isActive = v.isActive !== false;
         prodRows.push(row);
       }
     }
@@ -952,7 +952,7 @@ async function handleImport(req) {
   }
 
   // ── PASS 1c: Validate Products ────────────────────────────────────────────
-  const FIXED_PROD_COLS = new Set(['categorycode', 'subcategorycode', 'productcode', 'productname', 'productdescription', 'productimage', 'price', 'sku', 'variantimage', 'variantdescription', 'isactive']);
+  const FIXED_PROD_COLS = new Set(['categorycode', 'subcategorycode', 'productcode', 'productname', 'productdescription', 'productimage', 'price', 'sku', 'bundle', 'variantimage', 'variantdescription', 'isactive']);
   const prodColNames = (prodRows || []).length > 0 ? Object.keys(prodRows[0]) : [];
   const attrColNames = prodColNames.filter(c => !FIXED_PROD_COLS.has(c.toLowerCase()));
 
@@ -971,6 +971,12 @@ async function handleImport(req) {
     if (priceRaw !== '') {
       const p = parseFloat(priceRaw);
       if (isNaN(p) || p < 0) errors.push({ sheet: 'Products', row: rowNum, column: 'Price', message: 'Price must be a valid non-negative number' });
+    }
+    const bundleRaw = getCol(row, 'bundle');
+    if (bundleRaw !== '') {
+      const parts = bundleRaw.split(',').map(s => s.trim()).filter(Boolean);
+      const hasInvalid = parts.some(s => isNaN(parseInt(s, 10)) || parseInt(s, 10) <= 0);
+      if (parts.length === 0 || hasInvalid) errors.push({ sheet: 'Products', row: rowNum, column: 'Bundle', message: 'Bundle must be comma-separated positive integers, e.g. 2,4,6' });
     }
   }
 
@@ -1105,6 +1111,8 @@ async function handleImport(req) {
     const sku = getCol(row, 'sku') || null;
     const variantImage = getCol(row, 'variantimage') || null;
     const variantDescription = getCol(row, 'variantdescription') || '';
+    const bundleRaw = getCol(row, 'bundle');
+    const bundle = bundleRaw ? bundleRaw.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n) && n > 0) : null;
     const isActive = parseIsActive(getCol(row, 'isactive'));
     if (!productCode) continue;
     if (!productGroups.has(productCode)) {
@@ -1119,7 +1127,7 @@ async function handleImport(req) {
         const val = String(row[attrCol] ?? '').trim();
         if (val) combination[attrCol] = val;
       }
-      group.variants.push({ combination, price, sku, image: variantImage, description: variantDescription, isActive });
+      group.variants.push({ combination, price, sku, bundle, image: variantImage, description: variantDescription, isActive });
     }
   }
 
