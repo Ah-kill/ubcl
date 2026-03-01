@@ -638,7 +638,7 @@ function ProductPage({ subcategory, category, onBack }) {
 
       {/* Variant selection modal */}
       <Dialog open={!!selectedProduct} onOpenChange={(open) => { if (!open) setSelectedProduct(null); }}>
-        <DialogContent className="max-w-lg w-full p-0 gap-0 max-h-[90vh] flex flex-col">
+        <DialogContent className="max-w-lg w-full p-0 gap-0 max-h-[90vh] flex flex-col" onOpenAutoFocus={(e) => e.preventDefault()}>
           {selectedProduct && (
             <>
               {/* Modal hero image */}
