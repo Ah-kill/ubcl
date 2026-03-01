@@ -14,33 +14,50 @@ import { toast } from 'sonner';
 import {
   ShoppingCart, Package, User, MapPin, ChevronLeft, Plus, Minus,
   Trash2, LogOut, Settings, ShoppingBag, Grid, Menu, X,
-  CheckCircle, Eye, LayoutGrid, List, ChevronRight, Download, Share
+  CheckCircle, Eye, LayoutGrid, List, ChevronRight, Download, Share, Pencil
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 import { calculateOrderPricing } from '@/lib/pricing-config';
 import InstallPrompt from '@/components/install-prompt';
 
+// ============ SHARED PROFILE FORM VALIDATION ============
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateProfileForm(form) {
+  const errs = {};
+  if (!form.name.trim()) errs.name = 'Name is required';
+  if (!form.email.trim()) errs.email = 'Email is required';
+  else if (!EMAIL_RE.test(form.email.trim())) errs.email = 'Enter a valid email address';
+  return errs;
+}
+
 // ============ ONBOARDING DIALOG ============
 function OnboardingDialog({ open, onComplete }) {
   const { user, login } = useApp();
-  const [form, setForm] = useState({ name: '', storeName: '', address: '' });
+  const [form, setForm] = useState({ name: '', email: '', storeName: '', address: '' });
+  const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
 
+  const setField = (field, value) => {
+    setForm(prev => ({ ...prev, [field]: value }));
+    setErrors(prev => ({ ...prev, [field]: '' }));
+  };
+
   const handleSubmit = async () => {
-    if (!form.name.trim()) {
-      toast.error('Name is required');
-      return;
-    }
+    const errs = validateProfileForm(form);
+    if (Object.keys(errs).length) { setErrors(errs); return; }
     setLoading(true);
     try {
       const result = await api.post('/auth/update-profile', { userId: user.id, ...form });
       if (result.success) {
         login({ ...user, ...form }, localStorage.getItem('b2b_token'));
-        toast.success('Profile updated!');
+        toast.success('Profile saved!');
         onComplete();
+      } else {
+        toast.error(result.error || 'Failed to save profile');
       }
     } catch {
-      toast.error('Failed to update profile');
+      toast.error('Failed to save profile');
     }
     setLoading(false);
   };
@@ -54,19 +71,26 @@ function OnboardingDialog({ open, onComplete }) {
         </DialogHeader>
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label htmlFor="name">Your Name <span className="text-destructive">*</span></Label>
-            <Input id="name" placeholder="Enter your name" value={form.name}
-              onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))} />
+            <Label htmlFor="ob-name">Your Name <span className="text-destructive">*</span></Label>
+            <Input id="ob-name" placeholder="Enter your name" value={form.name}
+              onChange={(e) => setField('name', e.target.value)} />
+            {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="storeName">Store Name</Label>
-            <Input id="storeName" placeholder="Enter your store name" value={form.storeName}
-              onChange={(e) => setForm(prev => ({ ...prev, storeName: e.target.value }))} />
+            <Label htmlFor="ob-email">Email <span className="text-destructive">*</span></Label>
+            <Input id="ob-email" type="email" placeholder="Enter your email" value={form.email}
+              onChange={(e) => setField('email', e.target.value)} />
+            {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="address">Address</Label>
-            <Input id="address" placeholder="Enter your business address" value={form.address}
-              onChange={(e) => setForm(prev => ({ ...prev, address: e.target.value }))} />
+            <Label htmlFor="ob-storeName">Store Name</Label>
+            <Input id="ob-storeName" placeholder="Enter your store name" value={form.storeName}
+              onChange={(e) => setField('storeName', e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="ob-address">Address</Label>
+            <Input id="ob-address" placeholder="Enter your business address" value={form.address}
+              onChange={(e) => setField('address', e.target.value)} />
           </div>
         </div>
         <DialogFooter>
@@ -79,8 +103,99 @@ function OnboardingDialog({ open, onComplete }) {
   );
 }
 
+// ============ EDIT PROFILE DIALOG ============
+function EditProfileDialog({ open, onClose }) {
+  const { user, login } = useApp();
+  const [form, setForm] = useState({ name: '', email: '', storeName: '', address: '' });
+  const [errors, setErrors] = useState({});
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (open && user) {
+      setForm({
+        name: user.name || '',
+        email: user.email || '',
+        storeName: user.storeName || '',
+        address: user.address || '',
+      });
+      setErrors({});
+    }
+  }, [open, user?.id]);
+
+  const setField = (field, value) => {
+    setForm(prev => ({ ...prev, [field]: value }));
+    setErrors(prev => ({ ...prev, [field]: '' }));
+  };
+
+  const handleSave = async () => {
+    const errs = validateProfileForm(form);
+    if (Object.keys(errs).length) { setErrors(errs); return; }
+    setLoading(true);
+    try {
+      const result = await api.post('/auth/update-profile', { userId: user.id, ...form });
+      if (result.success) {
+        login({ ...user, ...form }, localStorage.getItem('b2b_token'));
+        toast.success('Profile updated!');
+        onClose();
+      } else {
+        toast.error(result.error || 'Failed to update profile');
+      }
+    } catch {
+      toast.error('Failed to update profile');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Edit Profile</DialogTitle>
+          <DialogDescription>Update your account and business details</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-4">
+          {/* Phone — read-only */}
+          <div className="space-y-2">
+            <Label>Phone Number</Label>
+            <Input value={user?.phone ? `+91 ${user.phone}` : ''} disabled className="bg-muted text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">Phone number cannot be changed</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="ep-name">Your Name <span className="text-destructive">*</span></Label>
+            <Input id="ep-name" placeholder="Enter your name" value={form.name}
+              onChange={(e) => setField('name', e.target.value)} />
+            {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="ep-email">Email <span className="text-destructive">*</span></Label>
+            <Input id="ep-email" type="email" placeholder="Enter your email" value={form.email}
+              onChange={(e) => setField('email', e.target.value)} />
+            {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="ep-storeName">Store Name</Label>
+            <Input id="ep-storeName" placeholder="Enter your store name" value={form.storeName}
+              onChange={(e) => setField('storeName', e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="ep-address">Address</Label>
+            <Input id="ep-address" placeholder="Enter your business address" value={form.address}
+              onChange={(e) => setField('address', e.target.value)} />
+          </div>
+        </div>
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="outline" onClick={onClose} disabled={loading}>Cancel</Button>
+          <Button onClick={handleSave} disabled={loading}>
+            {loading ? 'Saving...' : 'Save Changes'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ============ HEADER ============
-function Header({ onNavigate, currentPage, onSwitchToAdmin }) {
+function Header({ onNavigate, currentPage, onSwitchToAdmin, onEditProfile }) {
   const { user, logout, cartCount } = useApp();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -130,6 +245,9 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin }) {
                 <p className="text-sm font-medium">{user?.name || user?.phone}</p>
                 <p className="text-xs text-muted-foreground">{user?.storeName || 'Customer'}</p>
               </div>
+              <Button variant="ghost" size="icon" title="Edit Profile" onClick={onEditProfile}>
+                <Pencil className="w-4 h-4" />
+              </Button>
               <Button variant="ghost" size="icon" onClick={handleLogout}>
                 <LogOut className="w-4 h-4" />
               </Button>
@@ -147,6 +265,10 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin }) {
               <Button variant={currentPage === 'orders' ? 'secondary' : 'ghost'} className="justify-start"
                 onClick={() => { onNavigate('orders'); setMenuOpen(false); }}>
                 <ShoppingBag className="w-4 h-4 mr-2" /> My Orders
+              </Button>
+              <Button variant="ghost" className="justify-start"
+                onClick={() => { onEditProfile(); setMenuOpen(false); }}>
+                <Pencil className="w-4 h-4 mr-2" /> Edit Profile
               </Button>
               {user?.isAdmin && onSwitchToAdmin && (
                 <Button variant="ghost" className="justify-start text-purple-600 hover:bg-purple-50"
@@ -1506,6 +1628,7 @@ export default function CategoriesPage() {
   const [selectedSubcategory, setSelectedSubcategory] = useState(null);
   const [lastOrder, setLastOrder] = useState(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
 
   // Auth guard
   useEffect(() => {
@@ -1576,9 +1699,11 @@ export default function CategoriesPage() {
         onNavigate={navigate}
         currentPage={page}
         onSwitchToAdmin={user?.isAdmin ? () => router.push('/admin') : null}
+        onEditProfile={() => setShowEditProfile(true)}
       />
       {renderPage()}
       <OnboardingDialog open={showOnboarding} onComplete={() => setShowOnboarding(false)} />
+      <EditProfileDialog open={showEditProfile} onClose={() => setShowEditProfile(false)} />
       <InstallPrompt />
     </div>
   );

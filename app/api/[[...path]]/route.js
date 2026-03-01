@@ -167,7 +167,8 @@ async function handleVerifyOTP(req) {
         isAdmin,
         name: user.name,
         storeName: user.storeName,
-        address: user.address
+        address: user.address,
+        email: user.email || null,
       },
       token: idToken, // Return the Firebase ID token
       isNewUser: !user.name
@@ -187,16 +188,19 @@ async function handleVerifyOTP(req) {
 }
 
 async function handleUpdateProfile(req) {
-  const { userId, name, storeName, address } = await req.json();
+  const { userId, name, storeName, address, email } = await req.json();
   if (!name || !name.trim()) {
     return jsonResponse({ error: 'Name is required' }, 400);
   }
+  if (email && email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    return jsonResponse({ error: 'Invalid email address' }, 400);
+  }
   const users = await getCollection('users');
 
-  await users.updateOne(
-    { id: userId },
-    { $set: { name: name.trim(), storeName, address, updatedAt: new Date().toISOString() } }
-  );
+  const updateFields = { name: name.trim(), storeName: storeName || '', address: address || '', updatedAt: new Date().toISOString() };
+  if (email && email.trim()) updateFields.email = email.trim().toLowerCase();
+
+  await users.updateOne({ id: userId }, { $set: updateFields });
 
   const user = await users.findOne({ id: userId });
   return jsonResponse({ success: true, user });
