@@ -72,10 +72,17 @@ export default function AdminPage() {
   const [editingProduct, setEditingProduct] = useState(null);
   const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
 
+  // Order filter state (default: today)
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const [orderDateFrom, setOrderDateFrom] = useState(todayStr);
+  const [orderDateTo, setOrderDateTo] = useState(todayStr);
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [ordersView, setOrdersView] = useState('list'); // 'list' | 'production'
+
   // Form states
   const [categoryForm, setCategoryForm] = useState({ code: '', name: '', description: '', image: '' });
   const [productForm, setProductForm] = useState({
-    code: '', name: '', description: '', image: '', categoryId: '', price: '', sku: ''
+    code: '', name: '', description: '', image: '', categoryId: '', price: '', sku: '', gstSlab: '5'
   });
 
   // Auth guard
@@ -279,10 +286,11 @@ export default function AdminPage() {
         code: product.code || '', name: product.name, description: product.description || '',
         image: product.image || '', categoryId: product.categoryId || '',
         price: product.price !== undefined && product.price !== null ? String(product.price) : '',
-        sku: product.sku || ''
+        sku: product.sku || '',
+        gstSlab: product.gstSlab !== undefined && product.gstSlab !== null ? String(product.gstSlab) : '5',
       });
     } else {
-      setProductForm({ code: '', name: '', description: '', image: '', categoryId: '', price: '', sku: '' });
+      setProductForm({ code: '', name: '', description: '', image: '', categoryId: '', price: '', sku: '', gstSlab: '5' });
     }
     setShowProductModal(true);
   };
@@ -293,6 +301,8 @@ export default function AdminPage() {
     if (productForm.price === '' || productForm.price === null || productForm.price === undefined) {
       toast.error('Price is required'); return;
     }
+    const gstSlabNum = Number(productForm.gstSlab);
+    if (![0, 5, 12, 18].includes(gstSlabNum)) { toast.error('GST slab must be 0%, 5%, 12%, or 18%'); return; }
     setModalSaving(true);
     try {
       const payload = {
@@ -302,6 +312,7 @@ export default function AdminPage() {
         image: productForm.image,
         categoryId: productForm.categoryId,
         price: Number(productForm.price),
+        gstSlab: gstSlabNum,
         sku: productForm.sku || ''
       };
       const result = editingProduct
@@ -369,6 +380,33 @@ export default function AdminPage() {
       URL.revokeObjectURL(url);
     } catch {
       toast.error('Failed to download export');
+    }
+  };
+
+  const downloadOrderExport = async () => {
+    try {
+      const token = localStorage.getItem('b2b_token');
+      const params = new URLSearchParams();
+      if (orderDateFrom) params.set('from', orderDateFrom);
+      if (orderDateTo) params.set('to', orderDateTo);
+      if (orderStatusFilter && orderStatusFilter !== 'all') params.set('status', orderStatusFilter);
+      const res = await fetch(`/api/export-orders?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'Export failed');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `orders_${orderDateFrom || 'all'}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Failed to download order export');
     }
   };
 
@@ -442,8 +480,8 @@ export default function AdminPage() {
   };
 
   const getStatusColor = (status) => {
-    const map = { pending: 'bg-yellow-100 text-yellow-800', confirmed: 'bg-purple-100 text-purple-800',
-      shipped: 'bg-purple-100 text-purple-800', delivered: 'bg-green-100 text-green-800',
+    const map = { pending: 'bg-yellow-100 text-yellow-800', confirmed: 'bg-amber-100 text-amber-800',
+      shipped: 'bg-blue-100 text-blue-800', delivered: 'bg-green-100 text-green-800',
       cancelled: 'bg-red-100 text-red-800' };
     return map[status] || 'bg-gray-100 text-gray-800';
   };
@@ -485,10 +523,10 @@ export default function AdminPage() {
       <header className="bg-white border-b sticky top-0 z-50">
         <div className="container mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img src="/logo.png" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-contain" />
+            <img src="/logo.jpg" alt="UBCL Logo" className="w-10 h-10 rounded-lg object-contain" />
             <div>
               <h1 className="font-bold">Admin Panel</h1>
-              <p className="text-xs text-muted-foreground">SDLM · {user?.name || user?.phone}</p>
+              <p className="text-xs text-muted-foreground">UBCL · {user?.name || user?.phone}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -532,9 +570,9 @@ export default function AdminPage() {
           <TabsContent value="dashboard">
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               {[
-                { label: 'Categories', value: stats?.totalCategories || 0, icon: <Grid className="w-6 h-6 text-purple-600" />, bg: 'bg-purple-100' },
+                { label: 'Categories', value: stats?.totalCategories || 0, icon: <Grid className="w-6 h-6" style={{color:'#AA7418'}} />, bg: 'bg-amber-100' },
                 { label: 'Products', value: stats?.totalProducts || 0, icon: <Package className="w-6 h-6 text-green-600" />, bg: 'bg-green-100' },
-                { label: 'Orders', value: stats?.totalOrders || 0, icon: <ShoppingBag className="w-6 h-6 text-purple-600" />, bg: 'bg-purple-100' },
+                { label: 'Orders', value: stats?.totalOrders || 0, icon: <ShoppingBag className="w-6 h-6" style={{color:'#AA7418'}} />, bg: 'bg-amber-100' },
                 { label: 'Customers', value: stats?.totalUsers || 0, icon: <Users className="w-6 h-6 text-orange-600" />, bg: 'bg-orange-100' },
               ].map(({ label, value, icon, bg }) => (
                 <Card key={label} className="p-6">
@@ -671,9 +709,9 @@ export default function AdminPage() {
                   <thead>
                     <tr className="border-b">
                       <th className="text-left py-3 px-2">Product</th>
-                      <th className="text-left py-3 px-2">Category</th>
+                      <th className="text-left py-3 px-2 hidden sm:table-cell">Category</th>
                       <th className="text-left py-3 px-2">Price</th>
-                      <th className="text-left py-3 px-2">SKU</th>
+                      <th className="text-left py-3 px-2 hidden sm:table-cell">SKU</th>
                       <th className="text-left py-3 px-2">Actions</th>
                     </tr>
                   </thead>
@@ -684,17 +722,24 @@ export default function AdminPage() {
                           <div className="flex items-center gap-3">
                             <img src={product.image || 'https://via.placeholder.com/40'} alt={product.name} className="w-10 h-10 rounded object-cover" />
                             <div>
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-medium">{product.name}</span>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-medium text-sm">{product.name}</span>
                                 {product.code && <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1 rounded">{product.code}</span>}
                               </div>
                               <p className="text-xs text-muted-foreground line-clamp-1">{product.description}</p>
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-2"><span className="text-sm">{categories.find(c => c.id === product.categoryId)?.name || 'N/A'}</span></td>
-                        <td className="py-3 px-2"><span className="text-sm font-medium">{product.price !== undefined && product.price !== null ? `₹${product.price}` : '—'}</span></td>
-                        <td className="py-3 px-2"><span className="text-xs font-mono text-muted-foreground">{product.sku || '—'}</span></td>
+                        <td className="py-3 px-2 hidden sm:table-cell"><span className="text-sm">{categories.find(c => c.id === product.categoryId)?.name || 'N/A'}</span></td>
+                        <td className="py-3 px-2">
+                          <div>
+                            <span className="text-sm font-medium">{product.price !== undefined && product.price !== null ? `₹${product.price}` : '—'}</span>
+                            {product.gstSlab !== undefined && product.gstSlab !== null && (
+                              <span className="ml-1 text-[10px] bg-amber-100 text-amber-800 px-1 rounded font-medium">GST {product.gstSlab}%</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-2 hidden sm:table-cell"><span className="text-xs font-mono text-muted-foreground">{product.sku || '—'}</span></td>
                         <td className="py-3 px-2">
                           <div className="flex items-center gap-1">
                             <Button variant="ghost" size="icon" title="Edit" onClick={() => openProductModal(product)}><Edit className="w-4 h-4" /></Button>
@@ -758,49 +803,150 @@ export default function AdminPage() {
 
           {/* Orders */}
           <TabsContent value="orders">
-            <Card className="p-6">
-              <h3 className="font-semibold mb-4">All Orders ({orders.length})</h3>
-              {orders.length === 0 ? (
-                <p className="text-muted-foreground text-center py-8">No orders yet</p>
-              ) : (
-                <div className="space-y-4">
-                  {orders.map(order => (
-                    <div key={order.id} className="border rounded-lg p-4 hover:shadow-md transition-shadow">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
-                        <div className="cursor-pointer" onClick={() => { setSelectedOrderDetail(order); setShowOrderDetailModal(true); }}>
-                          <p className="font-semibold text-primary hover:underline">{order.orderNumber}</p>
-                          <p className="text-sm text-muted-foreground">{new Date(order.createdAt).toLocaleString('en-IN')}</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Status history" onClick={(e) => handleViewHistory(order, e)}>
-                            <Clock className="w-4 h-4 text-muted-foreground" />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Delete order" onClick={() => handleDeleteOrder(order)}>
-                            <Trash2 className="w-4 h-4 text-destructive" />
-                          </Button>
-                          <Select value={order.status} onValueChange={(v) => handleUpdateOrder(order.id, v)}>
-                            <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="pending">Pending</SelectItem>
-                              <SelectItem value="confirmed">Confirmed</SelectItem>
-                              <SelectItem value="shipped">Shipped</SelectItem>
-                              <SelectItem value="delivered">Delivered</SelectItem>
-                              <SelectItem value="cancelled">Cancelled</SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <p className="font-bold">₹{order.totalAmount}</p>
-                        </div>
-                      </div>
-                      <div className="text-sm text-muted-foreground">
-                        <span className="font-medium">{order.customerDetails?.name || 'N/A'}</span>
-                        {order.customerDetails?.storeName && <span> · {order.customerDetails.storeName}</span>}
-                        <span> · {order.items?.length || 0} items</span>
-                      </div>
-                    </div>
-                  ))}
+            {/* Filters row */}
+            <Card className="p-3 sm:p-4 mb-3">
+              <div className="flex flex-wrap gap-2 items-end">
+                <div className="flex flex-col gap-1 min-w-0">
+                  <Label className="text-xs">From</Label>
+                  <Input type="date" className="h-9 text-sm w-36" value={orderDateFrom} onChange={e => setOrderDateFrom(e.target.value)} />
                 </div>
-              )}
+                <div className="flex flex-col gap-1 min-w-0">
+                  <Label className="text-xs">To</Label>
+                  <Input type="date" className="h-9 text-sm w-36" value={orderDateTo} onChange={e => setOrderDateTo(e.target.value)} />
+                </div>
+                <div className="flex flex-col gap-1 min-w-0">
+                  <Label className="text-xs">Status</Label>
+                  <Select value={orderStatusFilter} onValueChange={setOrderStatusFilter}>
+                    <SelectTrigger className="h-9 text-sm w-32"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All</SelectItem>
+                      <SelectItem value="pending">Pending</SelectItem>
+                      <SelectItem value="confirmed">Confirmed</SelectItem>
+                      <SelectItem value="shipped">Shipped</SelectItem>
+                      <SelectItem value="delivered">Delivered</SelectItem>
+                      <SelectItem value="cancelled">Cancelled</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button size="sm" className="h-9" variant="outline" onClick={() => { setOrderDateFrom(todayStr); setOrderDateTo(todayStr); setOrderStatusFilter('all'); }}>Today</Button>
+                <Button size="sm" className="h-9" variant="outline" onClick={() => { setOrderDateFrom(''); setOrderDateTo(''); setOrderStatusFilter('all'); }}>All Time</Button>
+                <div className="flex-1" />
+                <Button size="sm" className="h-9 gap-1.5" variant="outline" onClick={downloadOrderExport}>
+                  <Download className="w-4 h-4" /> Export
+                </Button>
+              </div>
             </Card>
+
+            {/* Sub-view toggle */}
+            <div className="flex gap-2 mb-3">
+              <Button size="sm" variant={ordersView === 'list' ? 'default' : 'outline'} onClick={() => setOrdersView('list')}>Orders List</Button>
+              <Button size="sm" variant={ordersView === 'production' ? 'default' : 'outline'} onClick={() => setOrdersView('production')}>Production Sheet</Button>
+            </div>
+
+            {(() => {
+              // Filter orders
+              const filtered = orders.filter(o => {
+                if (orderDateFrom) {
+                  const from = new Date(orderDateFrom); from.setHours(0,0,0,0);
+                  if (new Date(o.createdAt) < from) return false;
+                }
+                if (orderDateTo) {
+                  const to = new Date(orderDateTo); to.setHours(23,59,59,999);
+                  if (new Date(o.createdAt) > to) return false;
+                }
+                if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
+                return true;
+              });
+
+              if (ordersView === 'production') {
+                // Consolidate all items across filtered orders
+                const consolidated = {};
+                filtered.forEach(o => {
+                  (o.items || []).forEach(item => {
+                    const key = item.productId || item.productName;
+                    if (!consolidated[key]) {
+                      consolidated[key] = { name: item.productName, sku: item.sku || '', image: item.image || '', qty: 0 };
+                    }
+                    consolidated[key].qty += (item.quantity || 1);
+                  });
+                });
+                const items = Object.values(consolidated).sort((a, b) => b.qty - a.qty);
+                return (
+                  <Card className="p-4">
+                    <h3 className="font-semibold mb-3">Production Sheet — {filtered.length} order{filtered.length !== 1 ? 's' : ''}</h3>
+                    {items.length === 0 ? (
+                      <p className="text-muted-foreground text-center py-8">No items in selected date range</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {items.map((item, idx) => (
+                          <div key={idx} className="flex items-center gap-3 p-3 border rounded-lg">
+                            <img src={item.image || 'https://via.placeholder.com/40'} alt={item.name} className="w-10 h-10 rounded object-cover flex-shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <p className="font-medium text-sm">{item.name}</p>
+                              {item.sku && <p className="text-xs font-mono text-muted-foreground">{item.sku}</p>}
+                            </div>
+                            <div className="text-right flex-shrink-0">
+                              <p className="text-xl font-bold">{item.qty}</p>
+                              <p className="text-xs text-muted-foreground">units</p>
+                            </div>
+                          </div>
+                        ))}
+                        <div className="pt-2 border-t text-sm text-muted-foreground flex justify-between">
+                          <span>Total SKUs: {items.length}</span>
+                          <span>Total Units: {items.reduce((s, i) => s + i.qty, 0)}</span>
+                        </div>
+                      </div>
+                    )}
+                  </Card>
+                );
+              }
+
+              return (
+                <Card className="p-4 sm:p-6">
+                  <h3 className="font-semibold mb-4">Orders ({filtered.length})</h3>
+                  {filtered.length === 0 ? (
+                    <p className="text-muted-foreground text-center py-8">No orders found</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {filtered.map(order => (
+                        <div key={order.id} className="border rounded-lg p-3 sm:p-4 hover:shadow-md transition-shadow">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
+                            <div className="cursor-pointer" onClick={() => { setSelectedOrderDetail(order); setShowOrderDetailModal(true); }}>
+                              <p className="font-semibold text-primary hover:underline text-sm">{order.orderNumber}</p>
+                              <p className="text-xs text-muted-foreground">{new Date(order.createdAt).toLocaleString('en-IN')}</p>
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Status history" onClick={(e) => handleViewHistory(order, e)}>
+                                <Clock className="w-4 h-4 text-muted-foreground" />
+                              </Button>
+                              <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Delete order" onClick={() => handleDeleteOrder(order)}>
+                                <Trash2 className="w-4 h-4 text-destructive" />
+                              </Button>
+                              <Select value={order.status} onValueChange={(v) => handleUpdateOrder(order.id, v)}>
+                                <SelectTrigger className="w-28 h-8 text-xs"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="pending">Pending</SelectItem>
+                                  <SelectItem value="confirmed">Confirmed</SelectItem>
+                                  <SelectItem value="shipped">Shipped</SelectItem>
+                                  <SelectItem value="delivered">Delivered</SelectItem>
+                                  <SelectItem value="cancelled">Cancelled</SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <p className="font-bold text-sm">₹{order.totalAmount}</p>
+                            </div>
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            <span className="font-medium">{order.customerName || order.customerDetails?.name || 'N/A'}</span>
+                            {order.storeName && <span> · {order.storeName}</span>}
+                            <span> · {order.items?.length || 0} items</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              );
+            })()}
           </TabsContent>
 
           {/* Users */}
@@ -819,7 +965,7 @@ export default function AdminPage() {
                       {u.storeName && <p className="text-sm text-muted-foreground">{u.storeName}</p>}
                     </div>
                     <div className="flex items-center gap-2">
-                      {u.isAdmin && <Badge variant="secondary" className="text-purple-700 bg-purple-100">Admin</Badge>}
+                      {u.isAdmin && <Badge variant="secondary" className="text-amber-800 bg-amber-100">Admin</Badge>}
                       {u.id !== user.id && (
                         <Button variant="outline" size="sm"
                           onClick={() => handleMakeAdmin(u, !u.isAdmin)}
@@ -1342,12 +1488,25 @@ export default function AdminPage() {
                 <Label>Price (₹) <span className="text-destructive">*</span></Label>
                 <Input type="number" min="0" placeholder="0" value={productForm.price}
                   onChange={(e) => setProductForm(prev => ({ ...prev, price: e.target.value }))} />
+                <p className="text-xs text-muted-foreground">Enter the GST-inclusive (landing) price</p>
               </div>
               <div className="space-y-2">
-                <Label>SKU</Label>
-                <Input className="font-mono" placeholder="SKU-001" value={productForm.sku}
-                  onChange={(e) => setProductForm(prev => ({ ...prev, sku: e.target.value.toUpperCase() }))} />
+                <Label>GST Slab <span className="text-destructive">*</span></Label>
+                <Select value={productForm.gstSlab} onValueChange={(v) => setProductForm(prev => ({ ...prev, gstSlab: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">0% (Exempt)</SelectItem>
+                    <SelectItem value="5">5% GST</SelectItem>
+                    <SelectItem value="12">12% GST</SelectItem>
+                    <SelectItem value="18">18% GST</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label>SKU</Label>
+              <Input className="font-mono" placeholder="SKU-001" value={productForm.sku}
+                onChange={(e) => setProductForm(prev => ({ ...prev, sku: e.target.value.toUpperCase() }))} />
             </div>
             <div className="space-y-2">
               <Label>Product Image URL</Label>
