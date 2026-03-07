@@ -368,6 +368,12 @@ async function handleCreateProduct(req) {
     return jsonResponse({ error: `Code "${data.code}" is already in use` }, 409);
   }
 
+  const VALID_GST_SLABS = [0, 5, 12, 18];
+  const gstSlab = data.gstSlab !== undefined ? Number(data.gstSlab) : 5;
+  if (!VALID_GST_SLABS.includes(gstSlab)) {
+    return jsonResponse({ error: 'GST slab must be one of: 0, 5, 12, 18' }, 400);
+  }
+
   const product = {
     id: uuidv4(),
     code: data.code.trim().toUpperCase(),
@@ -376,6 +382,7 @@ async function handleCreateProduct(req) {
     categoryId: data.categoryId,
     categoryName: category.name,
     price: data.price || 0,
+    gstSlab,
     sku: data.sku || null,
     image: data.image || null,
     isActive: true,
@@ -641,6 +648,7 @@ async function handleExport() {
       ProductDescription: p.description || '',
       ProductImage: p.image || '',
       Price: p.price ?? '',
+      GST: p.gstSlab ?? 5,
       SKU: p.sku || '',
       isActive: p.isActive !== false,
     };
@@ -743,6 +751,11 @@ async function handleImport(req) {
       const p = parseFloat(priceRaw);
       if (isNaN(p) || p < 0) errors.push({ sheet: 'Products', row: rowNum, column: 'Price', message: 'Price must be a valid non-negative number' });
     }
+    const gstRaw = getCol(row, 'gst');
+    if (gstRaw !== '') {
+      const g = Number(gstRaw);
+      if (![0, 5, 12, 18].includes(g)) errors.push({ sheet: 'Products', row: rowNum, column: 'GST', message: 'GST must be one of: 0, 5, 12, 18' });
+    }
   }
 
   if (errors.length > 0) {
@@ -813,6 +826,8 @@ async function handleImport(req) {
     const image = getCol(row, 'productimage') || null;
     const priceRaw = getCol(row, 'price');
     const price = priceRaw !== '' ? parseFloat(priceRaw) : 0;
+    const gstRaw = getCol(row, 'gst');
+    const gstSlab = gstRaw !== '' && [0, 5, 12, 18].includes(Number(gstRaw)) ? Number(gstRaw) : 5;
     const sku = getCol(row, 'sku') || null;
     const isActive = parseIsActive(getCol(row, 'isactive'));
     const cat = catByCode.get(catCode);
@@ -822,14 +837,14 @@ async function handleImport(req) {
     if (existingProd) {
       await prodCol.updateOne(
         { id: existingProd.id },
-        { $set: { name: productName, description, image, price, sku, categoryId: cat.id, categoryName: cat.name, isActive, updatedAt: now } }
+        { $set: { name: productName, description, image, price, gstSlab, sku, categoryId: cat.id, categoryName: cat.name, isActive, updatedAt: now } }
       );
       updated++;
     } else {
       await prodCol.insertOne({
         id: uuidv4(), code: productCode, name: productName, description,
         image, categoryId: cat.id, categoryName: cat.name,
-        price, sku, isActive, createdAt: now,
+        price, gstSlab, sku, isActive, createdAt: now,
       });
       created++;
     }
@@ -843,6 +858,62 @@ async function handleImport(req) {
   });
 }
 
+
+// ============ ORDER EXPORT HANDLER ============
+async function handleExportOrders(searchParams) {
+  const orders = await getCollection('orders');
+  let all = await orders.find({}).sort({ createdAt: -1 }).toArray();
+
+  // Apply optional filters passed as query params
+  const from = searchParams.get('from');
+  const to = searchParams.get('to');
+  const status = searchParams.get('status');
+
+  if (from) {
+    const fromDate = new Date(from);
+    fromDate.setHours(0, 0, 0, 0);
+    all = all.filter(o => new Date(o.createdAt) >= fromDate);
+  }
+  if (to) {
+    const toDate = new Date(to);
+    toDate.setHours(23, 59, 59, 999);
+    all = all.filter(o => new Date(o.createdAt) <= toDate);
+  }
+  if (status && status !== 'all') {
+    all = all.filter(o => o.status === status);
+  }
+
+  const rows = all.map(o => {
+    const products = (o.items || []).map(i => `${i.productName} x${i.quantity}`).join('; ');
+    return {
+      'Order ID': o.orderNumber || o.id,
+      'Customer Name': o.customerName || '',
+      'Phone': o.customerPhone || '',
+      'Store Name': o.storeName || '',
+      'Products': products,
+      'Total Amount (₹)': o.totalAmount || o.pricing?.total || 0,
+      'Status': o.status || '',
+      'Payment Status': o.paymentStatus || '',
+      'Delivery Address': o.deliveryAddress || '',
+      'Date': o.createdAt ? new Date(o.createdAt).toLocaleString('en-IN') : '',
+    };
+  });
+
+  const sheet = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{}]);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Orders');
+  const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  return new NextResponse(buffer, {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="orders_${dateStr}.xlsx"`,
+    },
+  });
+}
 
 // ============ SEED DATA HANDLER ============
 async function handleSeedData(force = false) {
@@ -1042,6 +1113,12 @@ export async function GET(request, { params }) {
       const authErr = await requireAdmin(request);
       if (authErr) return authErr;
       return handleExport();
+    }
+
+    if (path[0] === 'export-orders') {
+      const authErr = await requireAdmin(request);
+      if (authErr) return authErr;
+      return handleExportOrders(searchParams);
     }
 
     if (path[0] === 'configurations' && path[1]) {
