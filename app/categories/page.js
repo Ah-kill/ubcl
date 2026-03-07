@@ -214,10 +214,10 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin, onEditProfile }) {
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <div className="flex items-center gap-2 cursor-pointer" onClick={() => onNavigate('categories')}>
-              <img src="/logo.png" alt="SDLM Logo" className="w-10 h-10 rounded-lg object-contain" />
+              <img src="/logo.jpg" alt="UBCL Logo" className="w-10 h-10 rounded-lg object-contain" />
               <div className="hidden sm:block">
-                <h1 className="font-bold text-lg">SDLM</h1>
-                <p className="text-xs text-muted-foreground">Sri Dhanalaxmi Marketing</p>
+                <h1 className="font-bold text-lg">UBCL</h1>
+                <p className="text-xs text-muted-foreground">United Bakers&apos; Co-op</p>
               </div>
             </div>
           </div>
@@ -225,7 +225,7 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin, onEditProfile }) {
           <div className="flex items-center gap-2">
             {user?.isAdmin && onSwitchToAdmin && (
               <Button variant="outline" size="sm" onClick={onSwitchToAdmin}
-                className="hidden sm:flex text-purple-600 border-purple-300 hover:bg-purple-50">
+                className="hidden sm:flex" style={{color:'#AA7418',borderColor:'#AA7418',backgroundColor:'transparent'}} onMouseEnter={e=>e.currentTarget.style.backgroundColor='#AA741810'} onMouseLeave={e=>e.currentTarget.style.backgroundColor='transparent'}>
                 <Settings className="w-4 h-4 mr-2" /> Admin Panel
               </Button>
             )}
@@ -279,7 +279,7 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin, onEditProfile }) {
                 <Pencil className="w-4 h-4 mr-2" /> Edit Profile
               </Button>
               {user?.isAdmin && onSwitchToAdmin && (
-                <Button variant="ghost" className="justify-start text-purple-600 hover:bg-purple-50"
+                <Button variant="ghost" className="justify-start" style={{color:'#AA7418'}}
                   onClick={() => { onSwitchToAdmin(); setMenuOpen(false); }}>
                   <Settings className="w-4 h-4 mr-2" /> Admin Panel
                 </Button>
@@ -460,13 +460,24 @@ function CategoryPage({ onSelectCategory }) {
   );
 }
 
+// ============ GST BREAKDOWN HELPER ============
+function calcGst(price, gstSlab) {
+  if (!gstSlab || gstSlab === 0) return null;
+  const taxable = price / (1 + gstSlab / 100);
+  const gstAmt = price - taxable;
+  return {
+    taxable: taxable.toFixed(2),
+    cgst: (gstAmt / 2).toFixed(2),
+    sgst: (gstAmt / 2).toFixed(2),
+    rate: gstSlab,
+  };
+}
+
 // ============ PRODUCT PAGE ============
 function ProductPage({ category, onBack }) {
-  const { addToCart } = useApp();
+  const { cart, addToCart, updateCartQuantity, removeFromCart } = useApp();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  // productId → qty
-  const [quantities, setQuantities] = useState({});
 
   useEffect(() => {
     let cancelled = false;
@@ -481,26 +492,35 @@ function ProductPage({ category, onBack }) {
     return () => { cancelled = true; };
   }, [category.id]);
 
-  const handleQtyChange = (productId, delta) => {
-    setQuantities(prev => ({
-      ...prev,
-      [productId]: Math.max(0, (prev[productId] || 0) + delta),
-    }));
+  const getCartQty = (productId) => {
+    const item = cart.find(i => i.productId === productId);
+    return item ? item.quantity : 0;
   };
 
-  const handleAddToCart = (product) => {
-    const qty = quantities[product.id] || 0;
-    if (qty <= 0) { toast.error('Set a quantity first'); return; }
+  const handleAdd = (product) => {
     addToCart({
       productId: product.id,
       productName: product.name,
       price: product.price,
-      quantity: qty,
+      quantity: 1,
       image: product.image,
       sku: product.sku || '',
     });
-    setQuantities(prev => ({ ...prev, [product.id]: 0 }));
     toast.success(`${product.name} added to cart`);
+  };
+
+  const handleIncrease = (product) => {
+    const qty = getCartQty(product.id);
+    updateCartQuantity(product.id, product.id, qty + 1);
+  };
+
+  const handleDecrease = (product) => {
+    const qty = getCartQty(product.id);
+    if (qty <= 1) {
+      removeFromCart(product.id, product.id);
+    } else {
+      updateCartQuantity(product.id, product.id, qty - 1);
+    }
   };
 
   const activeProducts = products.filter(p => p.isActive !== false);
@@ -524,7 +544,8 @@ function ProductPage({ category, onBack }) {
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
           {activeProducts.map(product => {
-            const qty = quantities[product.id] || 0;
+            const qty = getCartQty(product.id);
+            const gst = calcGst(product.price || 0, product.gstSlab);
             return (
               <div
                 key={product.id}
@@ -532,7 +553,7 @@ function ProductPage({ category, onBack }) {
                   qty > 0 ? 'border-primary/60 ring-1 ring-primary/20' : 'border-border'
                 }`}
               >
-                {/* Selected badge */}
+                {/* Cart badge */}
                 {qty > 0 && (
                   <div className="absolute top-2 right-2 z-10 bg-primary text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center shadow">
                     {qty}
@@ -548,59 +569,54 @@ function ProductPage({ category, onBack }) {
                 </div>
                 {/* Info */}
                 <div className="p-2.5 border-t bg-white flex flex-col flex-1">
-                  <h3 className="text-xs sm:text-sm font-semibold leading-tight line-clamp-2 mb-1">{product.name}</h3>
+                  <h3 className="text-sm sm:text-base font-semibold leading-tight line-clamp-2 mb-1">{product.name}</h3>
                   {product.description && (
-                    <p className="text-[10px] text-muted-foreground leading-tight line-clamp-2 mb-1">{product.description}</p>
+                    <p className="text-xs text-muted-foreground leading-tight line-clamp-2 mb-1">{product.description}</p>
                   )}
                   {product.sku && (
                     <p className="text-[10px] font-mono text-muted-foreground mb-1">SKU: {product.sku}</p>
                   )}
-                  <p className="text-xs font-bold text-primary mb-2">
+                  <p className="text-sm sm:text-base font-bold text-primary mb-0.5">
                     ₹{(product.price || 0).toLocaleString('en-IN')}
                   </p>
-                  {/* Qty stepper */}
-                  <div className="flex items-center gap-1.5 mt-auto">
-                    <button
-                      onClick={() => handleQtyChange(product.id, -1)}
-                      disabled={qty === 0}
-                      className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-colors flex-shrink-0 ${
-                        qty === 0
-                          ? 'border-border/40 text-muted-foreground/30 cursor-not-allowed bg-muted/30'
-                          : 'border-border bg-white hover:border-primary/60 hover:bg-primary/5'
-                      }`}
-                    >
-                      <Minus className="w-3 h-3" />
-                    </button>
-                    <input
-                      type="number"
-                      min="0"
-                      value={qty === 0 ? '' : qty}
-                      placeholder="0"
-                      onChange={(e) => {
-                        const val = Math.max(0, parseInt(e.target.value, 10) || 0);
-                        setQuantities(prev => ({ ...prev, [product.id]: val }));
-                      }}
-                      onFocus={(e) => e.target.select()}
-                      className={`flex-1 min-w-0 h-8 text-center text-sm font-bold tabular-nums border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
-                        qty > 0 ? 'text-primary border-primary/40 bg-primary/5' : 'text-muted-foreground/50 border-border bg-white'
-                      }`}
-                    />
-                    <button
-                      onClick={() => handleQtyChange(product.id, 1)}
-                      className="h-8 w-8 rounded-lg border border-border bg-white flex items-center justify-center hover:border-primary/60 hover:bg-primary/5 transition-colors flex-shrink-0"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
+                  {gst ? (
+                    <div className="text-[10px] text-muted-foreground mb-2 leading-tight">
+                      <span>Incl. {gst.rate}% GST</span>
+                      <span className="mx-1">·</span>
+                      <span>Taxable ₹{gst.taxable}</span>
+                      <span className="mx-1">·</span>
+                      <span>CGST ₹{gst.cgst} + SGST ₹{gst.sgst}</span>
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-muted-foreground mb-2">0% GST (Exempt)</div>
+                  )}
+                  {/* Swiggy-style cart control */}
+                  <div className="mt-auto">
+                    {qty === 0 ? (
+                      <button
+                        onClick={() => handleAdd(product)}
+                        className="w-full h-9 rounded-lg border-2 border-primary text-primary font-bold text-sm flex items-center justify-center gap-1 hover:bg-primary/5 active:bg-primary/10 transition-colors"
+                      >
+                        <Plus className="w-4 h-4" /> Add
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-0 border-2 border-primary rounded-lg overflow-hidden h-9">
+                        <button
+                          onClick={() => handleDecrease(product)}
+                          className="h-full flex-shrink-0 w-10 flex items-center justify-center text-primary hover:bg-primary/10 active:bg-primary/20 transition-colors font-bold text-lg"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="flex-1 text-center font-bold text-sm text-primary tabular-nums">{qty}</span>
+                        <button
+                          onClick={() => handleIncrease(product)}
+                          className="h-full flex-shrink-0 w-10 flex items-center justify-center text-primary hover:bg-primary/10 active:bg-primary/20 transition-colors font-bold text-lg"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <Button
-                    size="sm"
-                    className="w-full mt-2 h-8 text-xs"
-                    disabled={qty === 0}
-                    onClick={() => handleAddToCart(product)}
-                  >
-                    <ShoppingCart className="w-3 h-3 mr-1" />
-                    Add to Cart
-                  </Button>
                 </div>
               </div>
             );
@@ -1057,8 +1073,8 @@ function OrdersPage({ onBack }) {
   }, [user?.id]);
 
   const getStatusColor = (status) => {
-    const map = { pending: 'bg-yellow-100 text-yellow-800', confirmed: 'bg-purple-100 text-purple-800',
-      shipped: 'bg-purple-100 text-purple-800', delivered: 'bg-green-100 text-green-800',
+    const map = { pending: 'bg-yellow-100 text-yellow-800', confirmed: 'bg-amber-100 text-amber-800',
+      shipped: 'bg-blue-100 text-blue-800', delivered: 'bg-green-100 text-green-800',
       cancelled: 'bg-red-100 text-red-800' };
     return map[status] || 'bg-gray-100 text-gray-800';
   };
