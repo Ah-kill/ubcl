@@ -52,9 +52,9 @@ export default function InstallPrompt() {
       <div className="fixed bottom-0 left-0 right-0 z-[9999] safe-bottom">
         <div className="mx-4 mb-4 bg-white rounded-2xl shadow-2xl border overflow-hidden">
           <div className="flex items-start gap-3 p-4">
-            <img src="/logo.png" alt="SDLM" className="w-14 h-14 rounded-xl object-contain border shrink-0" />
+            <img src="/logo.jpg" alt="UBCL" className="w-14 h-14 rounded-xl object-contain border shrink-0" />
             <div className="flex-1 min-w-0">
-              <p className="font-bold text-sm">Install SDLM App</p>
+              <p className="font-bold text-sm">Install UBCL App</p>
               <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                 Tap the{' '}
                 <span className="inline-flex items-center gap-0.5 bg-muted px-1 rounded font-medium">
@@ -84,9 +84,9 @@ export default function InstallPrompt() {
     <div className="fixed bottom-0 left-0 right-0 z-[9999]">
       <div className="mx-4 mb-4 bg-white rounded-2xl shadow-2xl border overflow-hidden">
         <div className="flex items-center gap-3 p-4">
-          <img src="/logo.png" alt="SDLM" className="w-14 h-14 rounded-xl object-contain border shrink-0" />
+          <img src="/logo.jpg" alt="UBCL" className="w-14 h-14 rounded-xl object-contain border shrink-0" />
           <div className="flex-1 min-w-0">
-            <p className="font-bold text-sm">Install SDLM App</p>
+            <p className="font-bold text-sm">Install UBCL App</p>
             <p className="text-xs text-muted-foreground mt-0.5">
               Add to home screen for faster access
             </p>
