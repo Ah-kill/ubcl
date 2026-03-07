@@ -155,6 +155,34 @@ export function AppProvider({ children }) {
   };
 
   const addToCart = (product, variant, quantity) => {
+    // Handle simple products (no variant) — product may be a pre-built cart item
+    if (!variant) {
+      const isPrebuilt = !!product.productId;
+      const item = {
+        productId: isPrebuilt ? product.productId : product.id,
+        productName: isPrebuilt ? product.productName : product.name,
+        variantId: isPrebuilt ? (product.variantId || product.productId) : product.id,
+        combination: {},
+        combinationLabel: '',
+        sku: product.sku || '',
+        variantName: '',
+        price: product.price,
+        quantity: isPrebuilt ? product.quantity : (quantity || 1),
+        image: product.image || null,
+      };
+      setCart(prev => {
+        const existingIndex = prev.findIndex(
+          i => i.productId === item.productId && i.variantId === item.variantId
+        );
+        if (existingIndex >= 0) {
+          const updated = [...prev];
+          updated[existingIndex].quantity += item.quantity;
+          return updated;
+        }
+        return [...prev, item];
+      });
+      return;
+    }
     setCart(prev => {
       const existingIndex = prev.findIndex(
         item => item.productId === product.id && item.variantId === variant.id

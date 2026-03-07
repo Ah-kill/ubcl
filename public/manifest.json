@@ -1,24 +1,24 @@
 {
-  "name": "SDLM - Sri Dhanalaxmi Marketing",
-  "short_name": "SDLM",
-  "description": "B2B ordering platform for businesses",
+  "name": "UBCL - United Bakers' Co-operative Society Limited",
+  "short_name": "UBCL",
+  "description": "B2B ordering platform for UBCL member bakeries",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#4F46E5",
+  "theme_color": "#AA7418",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/logo.png",
+      "src": "/logo.jpg",
       "sizes": "192x192",
-      "type": "image/png",
+      "type": "image/jpeg",
       "purpose": "any"
     },
     {
-      "src": "/logo.png",
+      "src": "/logo.jpg",
       "sizes": "512x512",
-      "type": "image/png",
+      "type": "image/jpeg",
       "purpose": "any maskable"
     }
   ],

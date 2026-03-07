@@ -221,15 +221,15 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-50 to-indigo-100 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-amber-50 to-yellow-100 p-4">
       {/* Invisible reCAPTCHA container - using ref instead of ID */}
       <div ref={recaptchaContainerRef}></div>
 
       <Card className="w-full max-w-md shadow-xl">
         <CardHeader className="text-center">
-          <img src="/logo.png" alt="SDLM Logo" className="mx-auto w-32 h-auto rounded-lg mb-4" />
-          <CardTitle className="text-2xl">SDLM</CardTitle>
-          <CardDescription>Sri Dhanalaxmi Marketing</CardDescription>
+          <img src="/logo.jpg" alt="UBCL Logo" className="mx-auto w-32 h-auto rounded-lg mb-4" />
+          <CardTitle className="text-2xl">UBCL</CardTitle>
+          <CardDescription>United Bakers&apos; Co-operative Society Limited</CardDescription>
         </CardHeader>
         <CardContent>
           {step === 'phone' ? (
