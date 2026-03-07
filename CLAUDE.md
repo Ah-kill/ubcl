@@ -2,10 +2,12 @@
 
 ## Project Overview
 
-A B2B ordering platform built with **Next.js 14** and **Firebase (Firestore)**. Users login via phone OTP, browse products by category, add to cart, and place orders. Admin manages products and order statuses.
+A B2B ordering platform for **UBCL (United Bakers' Co-operative Society Limited)**, built with **Next.js 14** and **Firebase (Firestore)**. Bakery member shops login via phone OTP, browse products by category, add to cart, and place orders. Admin manages products and order statuses.
 
+**Brand:** UBCL — "The voice of the baking industry" | Secunderabad, Hyderabad
 **Firebase Project ID:** `b2b-ordermate`
 **Live URL:** https://b2b-ordermate.web.app
+**Theme Color:** `#AA7418` (gold — HSL 38, 75%, 38%)
 
 ---
 
@@ -27,16 +29,23 @@ A B2B ordering platform built with **Next.js 14** and **Firebase (Firestore)**. 
 
 ├── app/
 │   ├── api/[[...path]]/route.js   ← All API endpoints (GET/POST/PUT/DELETE)
-│   ├── page.js                    ← Entire frontend SPA (~27KB, client component)
+│   ├── categories/page.js         ← Customer storefront (product browsing + Swiggy-style cart)
+│   ├── admin/page.js              ← Admin panel (products, orders, users, settings)
+│   ├── login/page.js              ← Firebase Phone OTP login
 │   ├── layout.js                  ← Root layout with Toaster
-│   └── globals.css
+│   └── globals.css                ← Gold theme CSS variables
 ├── lib/
 │   ├── firebase.js                ← Firebase client SDK (auth, db)
 │   ├── firebase-admin.js          ← Firebase Admin SDK (server-side token verification)
 │   ├── firestore-db.js            ← Firestore adapter (MongoDB-like API)
-│   ├── seed.js                    ← Seed data: categories, subcategories, products
+│   ├── pricing-config.js          ← Pricing & shipping calculation engine
+│   ├── seed.js                    ← Seed data: 10 UBCL bakery categories + products
 │   └── utils.js                   ← cn() helper for Tailwind class merging
-├── components/ui/                 ← 48 shadcn/ui components
+├── components/
+│   ├── install-prompt.js          ← PWA install banner (UBCL branded)
+│   └── ui/                        ← shadcn/ui components
+├── public/
+│   └── logo.jpg                   ← UBCL logo
 ├── firebase.json                  ← Hosting config (SSR via web frameworks)
 ├── firestore.rules                ← Security rules (open in dev — lock for prod)
 ├── firestore.indexes.json         ← Firestore composite indexes
@@ -56,7 +65,6 @@ firebase login
 
 ### Install & Run
 ```bash
-cd SDLM
 npm install
 npm run dev
 ```
@@ -125,13 +133,14 @@ appId: "1:604789417515:web:c7afe6a25c9f4b20f76c6e"
 
 | Collection | Key Fields |
 |---|---|
-| `users` | id, phone, isAdmin, name, storeName, address |
+| `users` | id, phone, isAdmin, name, storeName, address, email |
 | `categories` | id, name, isActive |
-| `subcategories` | id, categoryId, name, isActive |
-| `products` | id, subcategoryId, name, **attributes[]**, **variants[]{combination,price,sku,image}**, isActive |
+| `products` | id, categoryId, name, price, **gstSlab** (0/5/12/18), sku, image, isActive |
 | `carts` | userId, items[] |
 | `orders` | id, userId, orderNumber, status, paymentStatus, items[], **pricing{}** |
 | `configurations` | name, id, [config-specific fields] |
+
+> **Note:** No subcategories — structure is flat: categories → products. Products are simple (price directly on product, no variants). `gstSlab` is per-product GST percentage (Indian tax law).
 
 ### Order Pricing Breakdown (Industry Standard)
 
@@ -241,18 +250,23 @@ All routes are under `/api/[...path]`. Auth uses **Firebase ID tokens** (JWT for
 - `DELETE /api/subcategories/:id`
 
 ### Products
-- `GET /api/products?subcategoryId=X`
+- `GET /api/products?categoryId=X`
 - `GET /api/products/:id`
-- `POST /api/products` — `{ subcategoryId, name, attributes: [{name, values[]}], variants: [{combination{}, price, sku?, image?}] }`
+- `POST /api/products` — `{ categoryId, name, price, gstSlab, sku?, image? }`
 - `PUT /api/products/:id`
 - `DELETE /api/products/:id`
 
-### Excel Import / Export (Unified)
-- `GET /api/export` — Download one Excel with all categories, subcategories, and products (dynamic attribute columns)
-- `POST /api/import` — Upload that same Excel to create/update everything in one shot
-  - Fixed columns: `Category`, `Subcategory`, `ProductCode`, `ProductName`, `ProductImage`, `Price`, `SKU`, `VariantImage`, `isActive`
-  - Any extra column = attribute name; its cell value = that variant's attribute value
-  - Rows grouped by `ProductCode`; categories & subcategories auto-created by name
+### Excel Import / Export
+- `GET /api/export` — Download Excel with two sheets: Categories and Products
+  - Categories sheet: `Code | Name | Description | Image | isActive`
+  - Products sheet: `CategoryCode | ProductCode | ProductName | ProductDescription | ProductImage | Price | GST | SKU | isActive`
+- `POST /api/import` — Upload same Excel to create/update everything
+  - `GST` column: must be one of `0`, `5`, `12`, `18`
+  - Categories auto-created by code/name if they don't exist
+
+### Orders — Export
+- `GET /api/export-orders?from=YYYY-MM-DD&to=YYYY-MM-DD&status=all` — Download filtered orders as Excel (admin-only)
+  - Columns: Order ID, Customer Name, Phone, Store Name, Products, Total Amount (₹), Status, Payment Status, Delivery Address, Date
 
 ### Cart
 - `GET /api/cart?userId=X`
@@ -279,7 +293,7 @@ All routes are under `/api/[...path]`. Auth uses **Firebase ID tokens** (JWT for
 
 ### Admin & Utility
 - `GET /api/admin/stats`
-- `POST /api/seed` — seeds DB with sample data (no-op if already seeded)
+- `POST /api/seed` — seeds DB with UBCL product data (no-op if already seeded)
 - `GET /api/health`
 
 ---
@@ -404,13 +418,7 @@ The app includes a comprehensive configuration system for pricing, shipping, dis
     label: "Shipping Discount"
   },
 
-  // Tax Configuration (GST for India)
-  tax: {
-    enabled: false,
-    type: "GST",
-    rate: 18,  // 18%
-    label: "GST (18%)"
-  },
+  // Note: No global tax config — GST is per-product (gstSlab on each product document)
 
   // Banner Configuration
   banner: {
@@ -446,9 +454,7 @@ The app includes a comprehensive configuration system for pricing, shipping, dis
    - Otherwise: Zone-based fee
 5. **Shipping Discount** (if enabled):
    - Applied to shipping fee
-6. **Tax** (if enabled):
-   - Applied to: `discountedSubtotal + finalShippingFee`
-7. **Total** = Discounted Subtotal + Final Shipping Fee + Tax
+6. **Total** = Discounted Subtotal + Final Shipping Fee
 
 **Implementation Files:**
 - `lib/pricing-config.js` - Configuration schema & calculation logic
@@ -810,8 +816,13 @@ Show complete pricing breakdown from `order.pricing`:
 | Admin Settings UI | ✅ Complete |
 | Checkout UI | ✅ Complete |
 | Order View UI | ✅ Complete |
-| Multi-Dimensional Variants | ✅ Complete |
-| Unified Excel Import/Export | ✅ Complete |
+| Per-Product GST (0/5/12/18%) | ✅ Complete |
+| Swiggy-style Cart UX | ✅ Complete |
+| Order Date/Status Filters | ✅ Complete |
+| Order Export to Excel | ✅ Complete |
+| Production Sheet View | ✅ Complete |
+| Excel Import/Export (with GST) | ✅ Complete |
+| PWA Install Prompt (UBCL branded) | ✅ Complete |
 
 ### Files Reference
 
@@ -864,94 +875,155 @@ export const adminDb = getFirestore(firebaseAdmin);
 
 ## Seed Data Structure
 
-`lib/seed.js` provides:
-- `seedCategories` — 5 B2B categories (Food, Household, Personal Care, Stationery, Electronics)
-- `generateSubcategories(categoryId, categoryName)` — 3 subcats per category
-- `generateProducts(subcategoryId, subcategoryName)` — 4 products per subcat using the new `attributes` + `variants[].combination` schema
+`lib/seed.js` provides the **official UBCL product catalog** (from price list W.E.F 01.02.2026):
 
-Helper functions in seed.js:
-```js
-// Single-attribute product (e.g. Size: 500ml / 1L / 2L)
-size1D(attrName, items) // items: [{value, price, sku?}]
+**10 Categories with products:**
+1. Puffs (8 products)
+2. Breads (16 products) — includes plain/milk/wheat/sandwich breads at 0% GST
+3. Toast & Khari (10 products)
+4. Sweet Bakes (11 products)
+5. Muffins (7 products)
+6. Cookies (27 products)
+7. Cakes (18 products)
+8. Plum Cakes (13 products)
+9. Snacks (9 products)
+10. Special Items (7 products)
 
-// Two-attribute product with selective combinations (Amazon-style)
-size2D(attr1, attr2, combos) // combos: [[val1, val2, price, sku?], ...]
-// Intentionally leave out combos to create unclickable unavailable states
-```
-
-Several products use 2 attributes with intentionally missing combinations to demo the unavailable-state UI (e.g. Salted Butter: Pack Size × Type, iPhone-style products in Electronics).
+**GST assignment in seed data:**
+- `gstSlab: 0` — Plain Bread 180/400/800g, Milk Bread 400/800g, Sandwich Bread, Wheat Bread 200/400g
+- `gstSlab: 5` — all other bakery products (default)
 
 ---
 
-## Multi-Dimensional Variant System
+## Product Schema
 
-Products support Amazon-style multi-attribute variant selection. Each product has **attributes** (axes) and only the valid **combinations** (SKUs) — not all permutations.
-
-### Product Schema
+Products are simple (no multi-variant system) — price and GST are directly on the product:
 
 ```js
 {
-  id: "prod-1",
-  code: "IPH-15",
-  name: "iPhone 15",
-  subcategoryId: "...",
-  image: "https://...",
-  attributes: [
-    { name: "Color", values: ["Blue", "Orange"] },
-    { name: "Storage", values: ["128GB", "256GB"] }
-  ],
-  variants: [
-    { id: "v1", combination: { Color: "Blue", Storage: "128GB" }, price: 79999, sku: "IPH-B128", image: null, isActive: true },
-    { id: "v2", combination: { Color: "Blue", Storage: "256GB" }, price: 89999, sku: "IPH-B256", image: null, isActive: true },
-    { id: "v3", combination: { Color: "Orange", Storage: "128GB" }, price: 79999, sku: "IPH-O128", image: null, isActive: true }
-    // Orange + 256GB intentionally missing → shown unclickable on storefront
-  ],
-  isActive: true
+  id: "uuid",
+  code: "PRD-001",
+  categoryId: "...",
+  categoryName: "Breads",
+  name: "Milk Bread 400gms",
+  description: "",
+  price: 35,        // GST-inclusive landing price (as on price list)
+  gstSlab: 0,       // 0 | 5 | 12 | 18 — per Indian GST law
+  sku: "BRD-001",
+  image: null,
+  isActive: true,
+  createdAt: "..."
 }
 ```
 
-### Cart / Order Item Schema
+## Per-Product GST System
+
+Each product carries its own `gstSlab` (valid values: `0`, `5`, `12`, `18`).
+
+**Price stored = GST-inclusive landing price** (as printed on the official price list).
+
+**Display breakdown formula:**
+```js
+function calcGst(price, gstSlab) {
+  if (!gstSlab || gstSlab === 0) return null;
+  const taxable = price / (1 + gstSlab / 100);
+  const gstAmt = price - taxable;
+  return {
+    taxable: taxable.toFixed(2),
+    cgst: (gstAmt / 2).toFixed(2),   // Central GST
+    sgst: (gstAmt / 2).toFixed(2),   // State GST
+    rate: gstSlab,
+  };
+}
+```
+
+Displayed on product card as: `Incl. 5% GST · Taxable ₹X.XX · CGST ₹X.XX + SGST ₹X.XX`
+
+**GST rates per UBCL price list (W.E.F 01.02.2026):**
+- **0%** — Plain Bread (all sizes), Milk Bread, Sandwich Bread, Wheat Bread
+- **5%** — all other bakery products
+
+---
+
+## Cart / Order Item Schema
 
 ```js
 {
-  productId: "...", productName: "iPhone 15",
-  variantId: "v1",
-  combination: { Color: "Blue", Storage: "128GB" },
-  combinationLabel: "Blue / 128GB",   // pre-computed for display
-  sku: "IPH-B128",
-  variantName: "Blue / 128GB",        // legacy compat field
-  price: 79999, quantity: 1, image: "https://..."
+  productId: "uuid",
+  productName: "Milk Bread 400gms",
+  variantId: "uuid",          // same as productId for simple products
+  combination: {},
+  combinationLabel: '',
+  sku: "BRD-001",
+  variantName: '',
+  price: 35,
+  quantity: 3,
+  image: null
 }
 ```
 
-### Storefront Behaviour (`app/categories/page.js`)
+---
 
-- `ProductVariantSelector` renders one row of buttons per attribute
-- For each candidate value, checks if **any active variant** satisfies all currently-selected attributes + that value → if not, renders greyed-out + line-through (unclickable)
-- Selected combination dynamically updates the displayed image and price
-- "Add to Cart" is blocked until all attributes are selected
+## Storefront (app/categories/page.js)
 
-### Admin Product Form (`app/admin/page.js`)
+### Swiggy/Zomato-style Cart UX
 
-1. **Attributes section** — list rows of (Name, comma-separated Values), Add/Remove buttons
-2. **"Generate All Combinations"** — auto-populates the variants table with every permutation; preserves existing data where combinations match
-3. **Variants table** — one row per SKU, columns: [each attribute], Price, SKU, Image URL, Active, Delete
-4. **"Add Row"** — manually add a variant without generating all combinations
+Product cards use inline cart controls — no separate cart page needed for quick add:
 
-### Excel Import/Export Format
+- **qty === 0**: Shows "Add" button with `+` icon (border-primary, full width)
+- **qty > 0**: Shows inline `[-] qty [+]` row (border-primary, same height)
+- Cart state read directly from `useApp()` → `cart` array
+- `getCartQty(productId)` — finds item in cart where `variantId === productId`
+- Add: `addToCart({productId, productName, price, quantity:1, image, sku})`
+- Increase: `updateCartQuantity(product.id, product.id, qty + 1)`
+- Decrease: `updateCartQuantity(product.id, product.id, qty - 1)` (or `removeFromCart` if qty ≤ 1)
 
-One unified file for everything (categories, subcategories, products, variants):
+### GST Display
+Each product card shows GST breakdown below the price when `gstSlab > 0`.
 
-| Category | Subcategory | ProductCode | ProductName | Color | Storage | Price | SKU | VariantImage | isActive |
-|---|---|---|---|---|---|---|---|---|---|
-| Electronics | Phones | IPH-15 | iPhone 15 | Blue | 128GB | 79999 | IPH-B128 | | TRUE |
-| Electronics | Phones | IPH-15 | iPhone 15 | Blue | 256GB | 89999 | IPH-B256 | | TRUE |
-| Electronics | Phones | IPH-15 | iPhone 15 | Orange | 128GB | 79999 | IPH-O128 | | TRUE |
+---
 
-- Fixed columns: `Category`, `Subcategory`, `ProductCode`, `ProductName`, `ProductImage`, `Price`, `SKU`, `VariantImage`, `isActive`
-- Any extra column = attribute name; cell value = attribute value for that row's combination
-- Categories & subcategories auto-created by name if they don't exist
-- Rows grouped by `ProductCode`; variant IDs preserved across updates by matching combinations
+## Admin Panel (app/admin/page.js)
+
+### Orders Tab Features
+
+**Filters (default: today's orders):**
+```js
+const todayStr = new Date().toISOString().slice(0, 10);
+const [orderDateFrom, setOrderDateFrom] = useState(todayStr);
+const [orderDateTo, setOrderDateTo] = useState(todayStr);
+const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+```
+- Date range pickers (from / to)
+- Status filter (all / pending / confirmed / shipped / delivered / cancelled)
+- Quick buttons: "Today" / "All Time"
+- Export to Excel button → calls `GET /api/export-orders`
+
+**Two sub-views:**
+1. **Orders List** — filtered order cards with status badges
+2. **Production Sheet** — consolidated item quantities across filtered orders:
+```js
+// Aggregates items from all filtered orders by productId
+const consolidated = {};
+filtered.forEach(order => {
+  (order.items || []).forEach(item => {
+    const key = item.productId || item.productName;
+    if (!consolidated[key]) {
+      consolidated[key] = { name: item.productName, sku: item.sku || '', qty: 0 };
+    }
+    consolidated[key].qty += (item.quantity || 1);
+  });
+});
+```
+
+### Product Form
+- **GST Slab** dropdown: 0%, 5%, 12%, 18%
+- Price field labelled "GST-inclusive (landing) price"
+- GST% shown as amber badge in products table
+
+### Theme
+- All buttons/accents use gold theme `#AA7418` (no purple anywhere)
+- Admin badge: `text-amber-800 bg-amber-100`
 
 ---
 

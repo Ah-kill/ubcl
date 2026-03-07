@@ -447,7 +447,6 @@ export default function AdminPage() {
         maxDiscountAmount: n(storeConfig.discount.maxDiscountAmount),
       },
       shippingDiscount: { ...storeConfig.shippingDiscount, value: n(storeConfig.shippingDiscount.value) },
-      tax: { ...storeConfig.tax, rate: n(storeConfig.tax.rate) },
     };
 
     // Validate
@@ -458,9 +457,6 @@ export default function AdminPage() {
       if (normalized.discount.type === 'fixed' && normalized.discount.value < 0) {
         toast.error('Discount amount cannot be negative'); return;
       }
-    }
-    if (normalized.tax.enabled && (normalized.tax.rate < 0 || normalized.tax.rate > 100)) {
-      toast.error('Tax rate must be between 0-100'); return;
     }
 
     setStoreSaving(true);
@@ -1261,55 +1257,6 @@ export default function AdminPage() {
                             </div>
                           </div>
                         </>
-                      )}
-                    </div>
-                  </Card>
-
-                  {/* Tax Configuration */}
-                  <Card className="p-4 md:p-6">
-                    <div className="flex items-center justify-between mb-4">
-                      <h3 className="font-semibold text-base md:text-lg">Tax Configuration</h3>
-                      <Badge variant={storeConfig.tax.enabled ? 'default' : 'secondary'}
-                        className={storeConfig.tax.enabled ? 'bg-green-100 text-green-800' : ''}>
-                        {storeConfig.tax.enabled ? 'Active' : 'Off'}
-                      </Badge>
-                    </div>
-                    <div className="space-y-4">
-                      <div className="flex items-center gap-3">
-                        <Switch
-                          id="tax-enabled"
-                          checked={storeConfig.tax.enabled}
-                          onCheckedChange={(val) => setStoreConfig(prev => ({ ...prev, tax: { ...prev.tax, enabled: val } }))}
-                        />
-                        <Label htmlFor="tax-enabled" className="text-sm">Enable tax (GST)</Label>
-                      </div>
-
-                      {storeConfig.tax.enabled && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="space-y-2">
-                            <Label className="text-sm">Tax Rate (%)</Label>
-                            <Input
-                              type="number"
-                              min="0"
-                              max="100"
-                              value={storeConfig.tax.rate}
-                              onChange={(e) => setStoreConfig(prev => ({
-                                ...prev, tax: { ...prev.tax, rate: e.target.value }
-                              }))}
-                            />
-                            <p className="text-xs text-muted-foreground">E.g., 18 for 18% GST</p>
-                          </div>
-                          <div className="space-y-2">
-                            <Label className="text-sm">Display Label</Label>
-                            <Input
-                              placeholder="e.g. GST (18%)"
-                              value={storeConfig.tax.label}
-                              onChange={(e) => setStoreConfig(prev => ({
-                                ...prev, tax: { ...prev.tax, label: e.target.value }
-                              }))}
-                            />
-                          </div>
-                        </div>
                       )}
                     </div>
                   </Card>
