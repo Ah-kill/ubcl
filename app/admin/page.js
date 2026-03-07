@@ -29,7 +29,6 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [stats, setStats] = useState(null);
   const [categories, setCategories] = useState([]);
-  const [subcategories, setSubcategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [users, setUsers] = useState([]);
@@ -47,7 +46,7 @@ export default function AdminPage() {
   const [deletingId, setDeletingId] = useState(null);
   const [archivingId, setArchivingId] = useState(null);
   const [restoringId, setRestoringId] = useState(null);
-  // Modal save loading (category / subcategory / product)
+  // Modal save loading (category / product)
   const [modalSaving, setModalSaving] = useState(false);
 
   // Excel import refs and state
@@ -63,7 +62,6 @@ export default function AdminPage() {
 
   // Modal states
   const [showCategoryModal, setShowCategoryModal] = useState(false);
-  const [showSubcategoryModal, setShowSubcategoryModal] = useState(false);
   const [showProductModal, setShowProductModal] = useState(false);
   const [showOrderDetailModal, setShowOrderDetailModal] = useState(false);
   const [showOrderHistoryModal, setShowOrderHistoryModal] = useState(false);
@@ -71,17 +69,13 @@ export default function AdminPage() {
   const [orderHistory, setOrderHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
-  const [editingSubcategory, setEditingSubcategory] = useState(null);
   const [editingProduct, setEditingProduct] = useState(null);
   const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
 
   // Form states
   const [categoryForm, setCategoryForm] = useState({ code: '', name: '', description: '', image: '' });
-  const [subcategoryForm, setSubcategoryForm] = useState({ code: '', name: '', categoryId: '', description: '', image: '' });
   const [productForm, setProductForm] = useState({
-    code: '', name: '', description: '', image: '', subcategoryId: '',
-    attributes: [{ name: '', values: '' }],
-    variants: [{ sku: '', combination: {}, price: '', image: '', bundle: '', isActive: true }]
+    code: '', name: '', description: '', image: '', categoryId: '', price: '', sku: ''
   });
 
   // Auth guard
@@ -98,10 +92,9 @@ export default function AdminPage() {
 
   const loadAdminData = async () => {
     try {
-      const [statsData, catsData, subcatsData, prodsData, ordersData, usersData, bannerData, storeData] = await Promise.all([
+      const [statsData, catsData, prodsData, ordersData, usersData, bannerData, storeData] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/categories?all=true'),
-        api.get('/subcategories?all=true'),
         api.get('/products?all=true'),
         api.get('/orders?admin=true'),
         api.get('/users'),
@@ -110,7 +103,6 @@ export default function AdminPage() {
       ]);
       setStats(statsData);
       setCategories(Array.isArray(catsData) ? catsData : []);
-      setSubcategories(Array.isArray(subcatsData) ? subcatsData : []);
       setProducts(Array.isArray(prodsData) ? prodsData : []);
       setOrders(Array.isArray(ordersData) ? ordersData : []);
       setUsers(Array.isArray(usersData) ? usersData : []);
@@ -123,11 +115,10 @@ export default function AdminPage() {
   };
 
   const refreshCatalog = async () => {
-    const [catsData, subcatsData, statsData] = await Promise.all([
-      api.get('/categories?all=true'), api.get('/subcategories?all=true'), api.get('/admin/stats')
+    const [catsData, statsData] = await Promise.all([
+      api.get('/categories?all=true'), api.get('/admin/stats')
     ]);
     setCategories(Array.isArray(catsData) ? catsData : []);
-    setSubcategories(Array.isArray(subcatsData) ? subcatsData : []);
     setStats(statsData);
   };
 
@@ -150,13 +141,8 @@ export default function AdminPage() {
       await api.put(`/${type}/${id}`, { isActive: false });
       toast.success('Archived — hidden from shop');
       if (type === 'categories') {
-        const catSubIds = subcategories.filter(s => s.categoryId === id).map(s => s.id);
         setCategories(prev => prev.map(c => c.id === id ? { ...c, isActive: false } : c));
-        setSubcategories(prev => prev.map(s => s.categoryId === id ? { ...s, isActive: false } : s));
-        setProducts(prev => prev.map(p => catSubIds.includes(p.subcategoryId) ? { ...p, isActive: false } : p));
-      } else if (type === 'subcategories') {
-        setSubcategories(prev => prev.map(s => s.id === id ? { ...s, isActive: false } : s));
-        setProducts(prev => prev.map(p => p.subcategoryId === id ? { ...p, isActive: false } : p));
+        setProducts(prev => prev.map(p => p.categoryId === id ? { ...p, isActive: false } : p));
       } else if (type === 'products') {
         setProducts(prev => prev.map(p => p.id === id ? { ...p, isActive: false } : p));
       }
@@ -171,13 +157,8 @@ export default function AdminPage() {
       await api.put(`/${type}/${id}`, { isActive: true });
       toast.success('Restored successfully');
       if (type === 'categories') {
-        const catSubIds = subcategories.filter(s => s.categoryId === id).map(s => s.id);
         setCategories(prev => prev.map(c => c.id === id ? { ...c, isActive: true } : c));
-        setSubcategories(prev => prev.map(s => s.categoryId === id ? { ...s, isActive: true } : s));
-        setProducts(prev => prev.map(p => catSubIds.includes(p.subcategoryId) ? { ...p, isActive: true } : p));
-      } else if (type === 'subcategories') {
-        setSubcategories(prev => prev.map(s => s.id === id ? { ...s, isActive: true } : s));
-        setProducts(prev => prev.map(p => p.subcategoryId === id ? { ...p, isActive: true } : p));
+        setProducts(prev => prev.map(p => p.categoryId === id ? { ...p, isActive: true } : p));
       } else if (type === 'products') {
         setProducts(prev => prev.map(p => p.id === id ? { ...p, isActive: true } : p));
       }
@@ -187,21 +168,15 @@ export default function AdminPage() {
 
   // Hard delete: permanent, with cascade — cannot be undone
   const handleHardDelete = async (type, id) => {
-    const label = type === 'categories' ? 'category AND all its subcategories and products'
-      : type === 'subcategories' ? 'subcategory AND all its products' : 'product';
+    const label = type === 'categories' ? 'category AND all its products' : 'product';
     if (!confirm(`PERMANENTLY DELETE this ${label}?\n\nThis cannot be undone!`)) return;
     setDeletingId(id);
     try {
       await api.delete(`/${type}/${id}`);
       toast.success('Permanently deleted');
       if (type === 'categories') {
-        const catSubIds = subcategories.filter(s => s.categoryId === id).map(s => s.id);
         setCategories(prev => prev.filter(c => c.id !== id));
-        setSubcategories(prev => prev.filter(s => s.categoryId !== id));
-        setProducts(prev => prev.filter(p => !catSubIds.includes(p.subcategoryId)));
-      } else if (type === 'subcategories') {
-        setSubcategories(prev => prev.filter(s => s.id !== id));
-        setProducts(prev => prev.filter(p => p.subcategoryId !== id));
+        setProducts(prev => prev.filter(p => p.categoryId !== id));
       } else if (type === 'products') {
         setProducts(prev => prev.filter(p => p.id !== id));
       }
@@ -297,112 +272,38 @@ export default function AdminPage() {
     setModalSaving(false);
   };
 
-  const openSubcategoryModal = (subcategory = null, categoryId = '') => {
-    setEditingSubcategory(subcategory);
-    setSubcategoryForm(subcategory ? { code: subcategory.code || '', name: subcategory.name, categoryId: subcategory.categoryId, description: subcategory.description || '', image: subcategory.image || '' } : { code: '', name: '', categoryId, description: '', image: '' });
-    setShowSubcategoryModal(true);
-  };
-
-  const saveSubcategory = async () => {
-    if (!subcategoryForm.code?.trim()) { toast.error('Code is required'); return; }
-    if (!subcategoryForm.name || !subcategoryForm.categoryId) { toast.error('Name and category are required'); return; }
-    setModalSaving(true);
-    try {
-      const result = editingSubcategory
-        ? await api.put(`/subcategories/${editingSubcategory.id}`, subcategoryForm)
-        : await api.post('/subcategories', subcategoryForm);
-      if (result?.error) { toast.error(result.error); setModalSaving(false); return; }
-      toast.success(editingSubcategory ? 'Subcategory updated' : 'Subcategory created');
-      setShowSubcategoryModal(false);
-      refreshCatalog();
-    } catch { toast.error('Failed to save subcategory'); }
-    setModalSaving(false);
-  };
-
   const openProductModal = (product = null) => {
     setEditingProduct(product);
     if (product) {
       setProductForm({
-        code: product.code || '', name: product.name, description: product.description || '', image: product.image || '',
-        subcategoryId: product.subcategoryId,
-        attributes: (product.attributes || []).map(a => ({ name: a.name, values: (a.values || []).join(', ') })),
-        variants: (product.variants || []).map(v => ({
-          id: v.id, sku: v.sku || '', combination: { ...(v.combination || {}) },
-          price: v.price, image: v.image || '', description: v.description || '',
-          bundle: Array.isArray(v.bundle) && v.bundle.length > 0 ? v.bundle.join(', ') : (v.bundle || ''),
-          isActive: v.isActive !== false
-        }))
+        code: product.code || '', name: product.name, description: product.description || '',
+        image: product.image || '', categoryId: product.categoryId || '',
+        price: product.price !== undefined && product.price !== null ? String(product.price) : '',
+        sku: product.sku || ''
       });
     } else {
-      setProductForm({
-        code: '', name: '', description: '', image: '', subcategoryId: '',
-        attributes: [{ name: '', values: '' }],
-        variants: [{ sku: '', combination: {}, price: '', image: '', description: '', bundle: '', isActive: true }]
-      });
+      setProductForm({ code: '', name: '', description: '', image: '', categoryId: '', price: '', sku: '' });
     }
     setShowProductModal(true);
   };
 
-  // Attribute helpers
-  const addAttribute = () => setProductForm(prev => ({ ...prev, attributes: [...prev.attributes, { name: '', values: '' }] }));
-  const removeAttribute = (i) => setProductForm(prev => ({ ...prev, attributes: prev.attributes.filter((_, idx) => idx !== i) }));
-  const updateAttribute = (i, field, value) => setProductForm(prev => ({
-    ...prev, attributes: prev.attributes.map((a, idx) => idx === i ? { ...a, [field]: value } : a)
-  }));
-
-  // Variant row helpers
-  const addVariantRow = () => setProductForm(prev => ({
-    ...prev, variants: [...prev.variants, { sku: '', combination: {}, price: '', image: '', description: '', bundle: '', isActive: true }]
-  }));
-  const removeVariantRow = (i) => setProductForm(prev => ({ ...prev, variants: prev.variants.filter((_, idx) => idx !== i) }));
-  const updateVariantRow = (i, field, value) => setProductForm(prev => ({
-    ...prev, variants: prev.variants.map((v, idx) => idx === i ? { ...v, [field]: value } : v)
-  }));
-  const updateVariantCombination = (i, attrName, value) => setProductForm(prev => ({
-    ...prev, variants: prev.variants.map((v, idx) => idx === i ? { ...v, combination: { ...v.combination, [attrName]: value } } : v)
-  }));
-
-  // Generate all permutations from current attributes
-  const generateAllCombinations = () => {
-    const attrs = productForm.attributes
-      .filter(a => a.name.trim() && a.values.trim())
-      .map(a => ({ name: a.name.trim(), values: a.values.split(',').map(v => v.trim()).filter(Boolean) }));
-    if (attrs.length === 0) { toast.error('Add at least one attribute with values first'); return; }
-    let combos = [{}];
-    for (const attr of attrs) {
-      const next = [];
-      for (const c of combos) for (const v of attr.values) next.push({ ...c, [attr.name]: v });
-      combos = next;
-    }
-    const existing = productForm.variants;
-    setProductForm(prev => ({
-      ...prev,
-      variants: combos.map(combination => {
-        const match = existing.find(v => JSON.stringify(v.combination) === JSON.stringify(combination));
-        return match || { sku: '', combination, price: '', image: '', description: '', bundle: '', isActive: true };
-      })
-    }));
-    toast.success(`Generated ${combos.length} combination${combos.length !== 1 ? 's' : ''}`);
-  };
-
   const saveProduct = async () => {
     if (!productForm.code?.trim()) { toast.error('Product code is required'); return; }
-    if (!productForm.name || !productForm.subcategoryId) { toast.error('Name and subcategory are required'); return; }
-    const attributes = productForm.attributes
-      .filter(a => a.name.trim() && a.values.trim())
-      .map(a => ({ name: a.name.trim(), values: a.values.split(',').map(v => v.trim()).filter(Boolean) }));
-    const parseBundle = (str) => {
-      if (!str) return null;
-      const parts = String(str).split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n) && n > 0);
-      return parts.length > 0 ? parts : null;
-    };
-    const variants = productForm.variants
-      .filter(v => v.price !== '' && v.price !== null && v.price !== undefined && String(v.price) !== '')
-      .map(v => ({ ...(v.id ? { id: v.id } : {}), sku: v.sku || '', combination: v.combination || {}, price: Number(v.price), bundle: parseBundle(v.bundle), image: v.image || '', isActive: v.isActive !== false }));
-    if (variants.length === 0) { toast.error('At least one variant with a price is required'); return; }
+    if (!productForm.name || !productForm.categoryId) { toast.error('Name and category are required'); return; }
+    if (productForm.price === '' || productForm.price === null || productForm.price === undefined) {
+      toast.error('Price is required'); return;
+    }
     setModalSaving(true);
     try {
-      const payload = { code: productForm.code.trim().toUpperCase(), name: productForm.name, description: productForm.description, image: productForm.image, subcategoryId: productForm.subcategoryId, attributes, variants };
+      const payload = {
+        code: productForm.code.trim().toUpperCase(),
+        name: productForm.name,
+        description: productForm.description,
+        image: productForm.image,
+        categoryId: productForm.categoryId,
+        price: Number(productForm.price),
+        sku: productForm.sku || ''
+      };
       const result = editingProduct
         ? await api.put(`/products/${editingProduct.id}`, payload)
         : await api.post('/products', payload);
@@ -671,7 +572,7 @@ export default function AdminPage() {
           <TabsContent value="categories">
             <Card className="p-4 sm:p-6 overflow-hidden">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-                <h3 className="font-semibold shrink-0">Categories & Subcategories</h3>
+                <h3 className="font-semibold shrink-0">Categories</h3>
                 <Button size="sm" className="shrink-0" onClick={() => openCategoryModal()}>
                   <Plus className="w-4 h-4 shrink-0" />
                   <span className="ml-1.5">Add</span>
@@ -681,7 +582,7 @@ export default function AdminPage() {
               <div className="space-y-4">
                 {categories.filter(c => c.isActive !== false).map(cat => (
                   <div key={cat.id} className="border rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <img src={cat.image || 'https://via.placeholder.com/48'} alt={cat.name} className="w-12 h-12 rounded-lg object-cover" />
                         <div>
@@ -702,33 +603,18 @@ export default function AdminPage() {
                         </Button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 flex-wrap mt-3">
-                      {subcategories.filter(s => s.categoryId === cat.id && s.isActive !== false).map(sub => (
-                        <Badge key={sub.id} variant="secondary" className="flex items-center gap-1">
-                          {sub.name}
-                          {sub.code && <span className="text-[9px] font-mono text-muted-foreground">({sub.code})</span>}
-                          <button className="ml-1 hover:text-primary" onClick={() => openSubcategoryModal(sub)}><Edit className="w-3 h-3" /></button>
-                          <button className="hover:text-muted-foreground disabled:opacity-40" disabled={archivingId === sub.id} onClick={() => handleArchive('subcategories', sub.id)} title="Archive">
-                            {archivingId === sub.id ? <span className="inline-block w-3 h-3 border border-muted-foreground border-t-transparent rounded-full animate-spin align-middle" /> : '×'}
-                          </button>
-                        </Badge>
-                      ))}
-                      <Button variant="outline" size="sm" className="h-6 text-xs" onClick={() => openSubcategoryModal(null, cat.id)}>
-                        <Plus className="w-3 h-3 mr-1" /> Add
-                      </Button>
-                    </div>
                   </div>
                 ))}
               </div>
 
               {/* Archived items section */}
-              {(categories.some(c => c.isActive === false) || subcategories.some(s => s.isActive === false && categories.find(c => c.id === s.categoryId)?.isActive !== false)) && (
+              {categories.some(c => c.isActive === false) && (
                 <div className="mt-6 border-t pt-4">
                   <p className="text-sm font-medium text-muted-foreground flex items-center gap-2 mb-3">
                     <EyeOff className="w-4 h-4" />
                     Archived
                     <Badge variant="secondary" className="text-xs">
-                      {categories.filter(c => c.isActive === false).length + subcategories.filter(s => s.isActive === false && categories.find(c => c.id === s.categoryId)?.isActive !== false).length}
+                      {categories.filter(c => c.isActive === false).length}
                     </Badge>
                   </p>
                   <div className="space-y-2">
@@ -749,25 +635,6 @@ export default function AdminPage() {
                           </Button>
                           <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleHardDelete('categories', cat.id)} disabled={deletingId === cat.id}>
                             {deletingId === cat.id ? <span className="inline-block w-3 h-3 border border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-3 h-3 text-destructive" />}
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                    {subcategories.filter(s => s.isActive === false && categories.find(c => c.id === s.categoryId)?.isActive !== false).map(sub => (
-                      <div key={sub.id} className="flex items-center justify-between p-3 border rounded-lg bg-muted/30 opacity-70">
-                        <div className="min-w-0">
-                          <span className="text-sm font-medium text-muted-foreground">{sub.name}</span>
-                          {sub.code && <Badge variant="outline" className="ml-1 text-[10px] font-mono">{sub.code}</Badge>}
-                          <Badge variant="secondary" className="ml-1 text-[10px]">Subcategory</Badge>
-                          <span className="text-xs text-muted-foreground ml-1">in {categories.find(c => c.id === sub.categoryId)?.name}</span>
-                        </div>
-                        <div className="flex items-center gap-1 flex-shrink-0 ml-2">
-                          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => handleRestore('subcategories', sub.id)} disabled={restoringId === sub.id}>
-                            {restoringId === sub.id ? <span className="inline-block w-3 h-3 border border-primary border-t-transparent rounded-full animate-spin mr-1" /> : <RotateCcw className="w-3 h-3 mr-1" />}
-                            Restore
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleHardDelete('subcategories', sub.id)} disabled={deletingId === sub.id}>
-                            {deletingId === sub.id ? <span className="inline-block w-3 h-3 border border-destructive border-t-transparent rounded-full animate-spin" /> : <Trash2 className="w-3 h-3 text-destructive" />}
                           </Button>
                         </div>
                       </div>
@@ -804,9 +671,9 @@ export default function AdminPage() {
                   <thead>
                     <tr className="border-b">
                       <th className="text-left py-3 px-2">Product</th>
-                      <th className="text-left py-3 px-2">Subcategory</th>
-                      <th className="text-left py-3 px-2">Variants</th>
-                      <th className="text-left py-3 px-2">Price Range</th>
+                      <th className="text-left py-3 px-2">Category</th>
+                      <th className="text-left py-3 px-2">Price</th>
+                      <th className="text-left py-3 px-2">SKU</th>
                       <th className="text-left py-3 px-2">Actions</th>
                     </tr>
                   </thead>
@@ -825,21 +692,9 @@ export default function AdminPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-2"><span className="text-sm">{subcategories.find(s => s.id === product.subcategoryId)?.name || 'N/A'}</span></td>
-                        <td className="py-3 px-2">
-                          <div className="flex flex-wrap gap-1">
-                            {product.variants?.map(v => (
-                              <Badge key={v.id} variant="outline" className="text-xs">
-                                {v.combination && Object.keys(v.combination).length > 0
-                                  ? Object.values(v.combination).join(' / ')
-                                  : (v.name || v.sku || 'Default')}
-                              </Badge>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="py-3 px-2">
-                          ₹{Math.min(...(product.variants?.map(v => v.price) || [0]))} - ₹{Math.max(...(product.variants?.map(v => v.price) || [0]))}
-                        </td>
+                        <td className="py-3 px-2"><span className="text-sm">{categories.find(c => c.id === product.categoryId)?.name || 'N/A'}</span></td>
+                        <td className="py-3 px-2"><span className="text-sm font-medium">{product.price !== undefined && product.price !== null ? `₹${product.price}` : '—'}</span></td>
+                        <td className="py-3 px-2"><span className="text-xs font-mono text-muted-foreground">{product.sku || '—'}</span></td>
                         <td className="py-3 px-2">
                           <div className="flex items-center gap-1">
                             <Button variant="ghost" size="icon" title="Edit" onClick={() => openProductModal(product)}><Edit className="w-4 h-4" /></Button>
@@ -879,7 +734,7 @@ export default function AdminPage() {
                                 </div>
                               </div>
                             </td>
-                            <td className="py-2 px-2 text-sm text-muted-foreground">{subcategories.find(s => s.id === product.subcategoryId)?.name || 'N/A'}</td>
+                            <td className="py-2 px-2 text-sm text-muted-foreground">{categories.find(c => c.id === product.categoryId)?.name || 'N/A'}</td>
                             <td className="py-2 px-2">
                               <div className="flex items-center gap-1">
                                 <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => handleRestore('products', product.id)} disabled={restoringId === product.id}>
@@ -1449,67 +1304,14 @@ export default function AdminPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Subcategory Modal */}
-      <Dialog open={showSubcategoryModal} onOpenChange={setShowSubcategoryModal}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{editingSubcategory ? 'Edit Subcategory' : 'Add Subcategory'}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Code <span className="text-destructive">*</span></Label>
-                <Input placeholder="e.g. SUB-001" value={subcategoryForm.code}
-                  onChange={(e) => setSubcategoryForm(prev => ({ ...prev, code: e.target.value.toUpperCase() }))} />
-              </div>
-              <div className="space-y-2">
-                <Label>Name <span className="text-destructive">*</span></Label>
-                <Input placeholder="Subcategory name" value={subcategoryForm.name}
-                  onChange={(e) => setSubcategoryForm(prev => ({ ...prev, name: e.target.value }))} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Category <span className="text-destructive">*</span></Label>
-              <Select value={subcategoryForm.categoryId} onValueChange={(v) => setSubcategoryForm(prev => ({ ...prev, categoryId: v }))}>
-                <SelectTrigger><SelectValue placeholder="Select category" /></SelectTrigger>
-                <SelectContent>
-                  {categories.filter(c => c.isActive !== false).map(cat => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Description</Label>
-              <Input placeholder="Subcategory description" value={subcategoryForm.description}
-                onChange={(e) => setSubcategoryForm(prev => ({ ...prev, description: e.target.value }))} />
-            </div>
-            <div className="space-y-2">
-              <Label>Image URL</Label>
-              <div className="flex gap-2">
-                <Input placeholder="https://example.com/image.jpg" value={subcategoryForm.image}
-                  onChange={(e) => setSubcategoryForm(prev => ({ ...prev, image: e.target.value }))} className="flex-1" />
-                {subcategoryForm.image && (
-                  <div className="w-10 h-10 rounded border overflow-hidden flex-shrink-0">
-                    <img src={subcategoryForm.image} alt="preview" className="w-full h-full object-cover" />
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowSubcategoryModal(false)} disabled={modalSaving}>Cancel</Button>
-            <Button onClick={saveSubcategory} disabled={modalSaving}>{modalSaving ? 'Saving...' : (editingSubcategory ? 'Update' : 'Create')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Product Modal */}
       <Dialog open={showProductModal} onOpenChange={setShowProductModal}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto overflow-x-hidden">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto overflow-x-hidden">
           <DialogHeader>
             <DialogTitle>{editingProduct ? 'Edit Product' : 'Add Product'}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="grid sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Code <span className="text-destructive">*</span></Label>
                 <Input placeholder="e.g. PRD-001" value={productForm.code}
@@ -1520,20 +1322,32 @@ export default function AdminPage() {
                 <Input placeholder="Product name" value={productForm.name}
                   onChange={(e) => setProductForm(prev => ({ ...prev, name: e.target.value }))} />
               </div>
-              <div className="space-y-2">
-                <Label>Subcategory <span className="text-destructive">*</span></Label>
-                <Select value={productForm.subcategoryId} onValueChange={(v) => setProductForm(prev => ({ ...prev, subcategoryId: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Select subcategory" /></SelectTrigger>
-                  <SelectContent>
-                    {subcategories.filter(s => s.isActive !== false).map(sub => <SelectItem key={sub.id} value={sub.id}>{sub.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Category <span className="text-destructive">*</span></Label>
+              <Select value={productForm.categoryId} onValueChange={(v) => setProductForm(prev => ({ ...prev, categoryId: v }))}>
+                <SelectTrigger><SelectValue placeholder="Select category" /></SelectTrigger>
+                <SelectContent>
+                  {categories.filter(c => c.isActive !== false).map(cat => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label>Description</Label>
               <Input placeholder="Product description" value={productForm.description}
                 onChange={(e) => setProductForm(prev => ({ ...prev, description: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Price (₹) <span className="text-destructive">*</span></Label>
+                <Input type="number" min="0" placeholder="0" value={productForm.price}
+                  onChange={(e) => setProductForm(prev => ({ ...prev, price: e.target.value }))} />
+              </div>
+              <div className="space-y-2">
+                <Label>SKU</Label>
+                <Input className="font-mono" placeholder="SKU-001" value={productForm.sku}
+                  onChange={(e) => setProductForm(prev => ({ ...prev, sku: e.target.value.toUpperCase() }))} />
+              </div>
             </div>
             <div className="space-y-2">
               <Label>Product Image URL</Label>
@@ -1545,129 +1359,6 @@ export default function AdminPage() {
                     <img src={productForm.image} alt="preview" className="w-full h-full object-cover" />
                   </div>
                 )}
-              </div>
-            </div>
-            {/* Attributes */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label className="font-semibold">Attributes</Label>
-                <Button type="button" variant="outline" size="sm" onClick={addAttribute}><Plus className="w-3 h-3 mr-1" /> Add Attribute</Button>
-              </div>
-              <p className="text-xs text-muted-foreground">Define the axes for your variants (e.g. Color, Size). Values are comma-separated.</p>
-              {productForm.attributes.map((attr, i) => (
-                <div key={i} className="flex gap-2 items-center">
-                  <Input className="w-28 sm:w-36 shrink-0 text-sm" placeholder="Name" value={attr.name}
-                    onChange={(e) => updateAttribute(i, 'name', e.target.value)} />
-                  <Input className="flex-1 min-w-0 text-sm" placeholder="Values (comma-separated)" value={attr.values}
-                    onChange={(e) => updateAttribute(i, 'values', e.target.value)} />
-                  {productForm.attributes.length > 1 && (
-                    <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-destructive" onClick={() => removeAttribute(i)}>
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Variants Cards */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <Label className="font-semibold">Variants (SKUs) *</Label>
-                <div className="flex gap-2 flex-wrap">
-                  <Button type="button" variant="outline" size="sm" onClick={generateAllCombinations}>
-                    Generate All
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={addVariantRow}>
-                    <Plus className="w-3 h-3 mr-1" /> Add Row
-                  </Button>
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">Each card is one purchasable SKU. Set attribute values, price, and optional SKU/image.</p>
-              <div className="space-y-2">
-                {productForm.variants.map((variant, i) => (
-                  <div key={i} className="border rounded-lg p-3 space-y-3 bg-muted/20">
-                    {/* Card header: label + active toggle + delete */}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Variant {i + 1}
-                        {Object.values(variant.combination || {}).filter(Boolean).length > 0 && (
-                          <span className="ml-1 text-foreground font-semibold">
-                            · {Object.values(variant.combination).filter(Boolean).join(' / ')}
-                          </span>
-                        )}
-                      </span>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <div className="flex items-center gap-1.5">
-                          <Switch checked={variant.isActive !== false}
-                            onCheckedChange={(v) => updateVariantRow(i, 'isActive', v)} />
-                          <span className="text-xs text-muted-foreground hidden sm:inline">Active</span>
-                        </div>
-                        {productForm.variants.length > 1 && (
-                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-destructive"
-                            onClick={() => removeVariantRow(i)}>
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Attribute value inputs */}
-                    {productForm.attributes.filter(a => a.name.trim()).length > 0 && (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {productForm.attributes.filter(a => a.name.trim()).map((a, ai) => (
-                          <div key={ai} className="space-y-1">
-                            <Label className="text-xs">{a.name}</Label>
-                            <Input className="h-8 text-xs" placeholder={`e.g. ${a.values.split(',')[0]?.trim() || a.name}`}
-                              value={variant.combination?.[a.name] || ''}
-                              onChange={(e) => updateVariantCombination(i, a.name, e.target.value)} />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Price + SKU */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Price (₹) *</Label>
-                        <Input type="number" className="h-8 text-xs" placeholder="0" value={variant.price}
-                          onChange={(e) => updateVariantRow(i, 'price', e.target.value)} />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">SKU</Label>
-                        <Input className="h-8 text-xs font-mono" placeholder="SKU-001" value={variant.sku}
-                          onChange={(e) => updateVariantRow(i, 'sku', e.target.value.toUpperCase())} />
-                      </div>
-                    </div>
-
-                    {/* Bundle sizes */}
-                    <div className="space-y-1">
-                      <Label className="text-xs">Bundle Sizes <span className="text-muted-foreground font-normal">(optional, e.g. 2,4,6)</span></Label>
-                      <Input className="h-8 text-xs" placeholder="e.g. 2,4,6 — leave empty for normal qty" value={variant.bundle || ''}
-                        onChange={(e) => updateVariantRow(i, 'bundle', e.target.value)} />
-                    </div>
-
-                    {/* Variant image */}
-                    <div className="space-y-1">
-                      <Label className="text-xs">Variant Image URL</Label>
-                      <div className="flex gap-2">
-                        <Input className="h-8 text-xs flex-1 min-w-0" placeholder="https://..." value={variant.image}
-                          onChange={(e) => updateVariantRow(i, 'image', e.target.value)} />
-                        {variant.image && (
-                          <div className="w-8 h-8 rounded border overflow-hidden flex-shrink-0">
-                            <img src={variant.image} alt="" className="w-full h-full object-cover" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Variant description */}
-                    <div className="space-y-1">
-                      <Label className="text-xs">Variant Description</Label>
-                      <Input className="h-8 text-xs" placeholder="Optional description for this variant" value={variant.description || ''}
-                        onChange={(e) => updateVariantRow(i, 'description', e.target.value)} />
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           </div>
@@ -1864,14 +1555,10 @@ export default function AdminPage() {
 
               {/* Per-sheet breakdown (success only) */}
               {importResults.errors?.length === 0 && importResults.details && (
-                <div className="grid grid-cols-3 gap-2 text-center text-xs text-muted-foreground">
+                <div className="grid grid-cols-2 gap-2 text-center text-xs text-muted-foreground">
                   <div className="p-2 border rounded">
                     <p className="font-semibold text-foreground">{importResults.details.categories}</p>
                     <p>Categories rows</p>
-                  </div>
-                  <div className="p-2 border rounded">
-                    <p className="font-semibold text-foreground">{importResults.details.subcategories}</p>
-                    <p>Subcategory rows</p>
                   </div>
                   <div className="p-2 border rounded">
                     <p className="font-semibold text-foreground">{importResults.details.products}</p>

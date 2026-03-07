@@ -1,35 +1,28 @@
-name: Deploy to Firebase Hosting
+name: Deploy to Firebase Hosting (ubcl)
 
 on:
   push:
-    branches: [ firebase ]
+    branches: [main]
   pull_request:
-    branches: [ firebase ]
+    branches: [main]
 
 jobs:
-  build-and-deploy:
+  build_and_deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
         with:
           node-version: '22'
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build Next.js
-        run: npm run build
-
-      - name: Deploy to Firebase Hosting
-        uses: FirebaseExtended/action-hosting-deploy@v0
+      - run: npm ci
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ubcl-app
+      - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          projectId: b2b-ordermate
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_UBCL }}
           channelId: live
+          projectId: ubcl-app
         env:
           FIREBASE_CLI_EXPERIMENTS: webframeworks
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
