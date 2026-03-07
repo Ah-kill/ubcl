@@ -1505,7 +1505,7 @@ export default function AdminPage() {
                     </div>
                     <div className="flex-1">
                       <p className="font-medium text-sm">{item.productName}</p>
-                      <p className="text-xs text-muted-foreground">{item.combinationLabel || item.variantName || ''}{item.sku ? ` · ${item.sku}` : ''}</p>
+                      {item.sku && <p className="text-xs text-muted-foreground">{item.sku}</p>}
                       <div className="flex justify-between mt-1">
                         <span className="text-xs">₹{item.price} × {item.quantity}</span>
                         <span className="text-sm font-semibold">₹{item.price * item.quantity}</span>

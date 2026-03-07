@@ -154,139 +154,39 @@ export function AppProvider({ children }) {
     signOut(auth).catch(() => {}); // End Firebase session so onIdTokenChanged fires with null
   };
 
-  const addToCart = (product, variant, quantity) => {
-    // Handle simple products (no variant) — product may be a pre-built cart item
-    if (!variant) {
-      const isPrebuilt = !!product.productId;
-      const item = {
-        productId: isPrebuilt ? product.productId : product.id,
-        productName: isPrebuilt ? product.productName : product.name,
-        variantId: isPrebuilt ? (product.variantId || product.productId) : product.id,
-        combination: {},
-        combinationLabel: '',
-        sku: product.sku || '',
-        variantName: '',
-        price: product.price,
-        quantity: isPrebuilt ? product.quantity : (quantity || 1),
-        image: product.image || null,
-      };
-      setCart(prev => {
-        const existingIndex = prev.findIndex(
-          i => i.productId === item.productId && i.variantId === item.variantId
-        );
-        if (existingIndex >= 0) {
-          const updated = [...prev];
-          updated[existingIndex].quantity += item.quantity;
-          return updated;
-        }
-        return [...prev, item];
-      });
-      return;
-    }
+  const addToCart = (product, quantity) => {
+    const isPrebuilt = !!product.productId;
+    const item = {
+      productId: isPrebuilt ? product.productId : product.id,
+      productName: isPrebuilt ? product.productName : product.name,
+      sku: product.sku || '',
+      price: product.price,
+      quantity: isPrebuilt ? product.quantity : (quantity || 1),
+      image: product.image || null,
+    };
     setCart(prev => {
-      const existingIndex = prev.findIndex(
-        item => item.productId === product.id && item.variantId === variant.id
-      );
+      const existingIndex = prev.findIndex(i => i.productId === item.productId);
       if (existingIndex >= 0) {
         const updated = [...prev];
-        updated[existingIndex].quantity += quantity;
+        updated[existingIndex] = { ...updated[existingIndex], quantity: updated[existingIndex].quantity + item.quantity };
         return updated;
       }
-      // Compute combinationLabel from combination object, fallback to variant.name
-      const combinationLabel = variant.combination && Object.keys(variant.combination).length > 0
-        ? Object.values(variant.combination).join(' / ')
-        : (variant.name || '');
-      return [...prev, {
-        productId: product.id,
-        productName: product.name,
-        variantId: variant.id,
-        combination: variant.combination || {},
-        combinationLabel,
-        sku: variant.sku || '',
-        // Legacy field for backward compat with old order display code
-        variantName: combinationLabel,
-        price: variant.price,
-        quantity,
-        image: variant.image || product.image
-      }];
+      return [...prev, item];
     });
-    toast.success('Added to cart!');
   };
 
-  // Batch add multiple variants of one product at once
-  // variantQuantities: { [variantId]: quantity }
-  const addMultipleToCart = (product, variantQuantities) => {
-    const entries = Object.entries(variantQuantities).filter(([, qty]) => qty > 0);
-    if (!entries.length) return;
-    setCart(prev => {
-      let updated = [...prev];
-      for (const [variantId, quantity] of entries) {
-        const variant = (product.variants || []).find(v => v.id === variantId);
-        if (!variant) continue;
-        const existingIndex = updated.findIndex(
-          item => item.productId === product.id && item.variantId === variantId
-        );
-        if (existingIndex >= 0) {
-          updated[existingIndex] = { ...updated[existingIndex], quantity: updated[existingIndex].quantity + quantity };
-        } else {
-          const combinationLabel = variant.combination && Object.keys(variant.combination).length > 0
-            ? Object.values(variant.combination).join(' / ')
-            : (variant.name || variant.sku || 'Default');
-          updated.push({
-            productId: product.id,
-            productName: product.name,
-            variantId: variant.id,
-            combination: variant.combination || {},
-            combinationLabel,
-            sku: variant.sku || '',
-            variantName: combinationLabel,
-            price: variant.price,
-            quantity,
-            image: variant.image || product.image
-          });
-        }
-      }
-      return updated;
-    });
-    const totalItems = entries.reduce((sum, [, qty]) => sum + qty, 0);
-    toast.success(`${totalItems} item${totalItems !== 1 ? 's' : ''} added to cart!`);
-  };
-
-  // Add multiple pre-built cart items in one shot (one toast)
-  const addBulkCartItems = (items) => {
-    if (!items.length) return;
-    setCart(prev => {
-      let updated = [...prev];
-      for (const item of items) {
-        const idx = updated.findIndex(i => i.productId === item.productId && i.variantId === item.variantId);
-        if (idx >= 0) {
-          updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + item.quantity };
-        } else {
-          updated.push(item);
-        }
-      }
-      return updated;
-    });
-    const total = items.reduce((s, i) => s + i.quantity, 0);
-    toast.success(`${total} item${total !== 1 ? 's' : ''} added to cart!`);
-  };
-
-  const updateCartQuantity = (productId, variantId, quantity) => {
+  const updateCartQuantity = (productId, quantity) => {
     if (quantity <= 0) {
-      removeFromCart(productId, variantId);
+      removeFromCart(productId);
       return;
     }
     setCart(prev => prev.map(item =>
-      item.productId === productId && item.variantId === variantId
-        ? { ...item, quantity }
-        : item
+      item.productId === productId ? { ...item, quantity } : item
     ));
   };
 
-  const removeFromCart = (productId, variantId) => {
-    setCart(prev => prev.filter(
-      item => !(item.productId === productId && item.variantId === variantId)
-    ));
+  const removeFromCart = (productId) => {
+    setCart(prev => prev.filter(item => item.productId !== productId));
     toast.info('Removed from cart');
   };
 
@@ -301,7 +201,7 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider value={{
       user, login, logout, isLoading,
-      cart, addToCart, addMultipleToCart, addBulkCartItems, updateCartQuantity, removeFromCart, clearCart,
+      cart, addToCart, updateCartQuantity, removeFromCart, clearCart,
       cartTotal, cartCount,
       installPrompt, triggerInstall, isIOS
     }}>
