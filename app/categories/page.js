@@ -673,14 +673,14 @@ function CartPage({ onCheckout, onBack }) {
                       <p className="font-medium text-primary text-sm">₹{item.price}</p>
                     </div>
                     <Button variant="ghost" size="icon" className="h-9 w-9 flex-shrink-0"
-                      onClick={() => removeFromCart(item.productId)}>
+                      onClick={() => removeFromCart(item.productId, item.variantId)}>
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>
                   </div>
                   <div className="flex items-center justify-between mt-2">
                     <div className="flex items-center gap-2">
                       <Button variant="outline" size="icon" className="h-9 w-9"
-                        onClick={() => updateCartQuantity(item.productId, Math.max(0, item.quantity - 1))}>
+                        onClick={() => updateCartQuantity(item.productId, item.variantId, Math.max(0, item.quantity - 1))}>
                         <Minus className="w-3 h-3" />
                       </Button>
                       <input
@@ -690,14 +690,14 @@ function CartPage({ onCheckout, onBack }) {
                         onChange={(e) => {
                           const val = parseInt(e.target.value, 10);
                           if (!isNaN(val) && val >= 1) {
-                            updateCartQuantity(item.productId, val);
+                            updateCartQuantity(item.productId, item.variantId, val);
                           }
                         }}
                         onFocus={(e) => e.target.select()}
                         className="w-14 h-9 text-center font-medium border rounded-md focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       />
                       <Button variant="outline" size="icon" className="h-9 w-9"
-                        onClick={() => updateCartQuantity(item.productId, item.quantity + 1)}>
+                        onClick={() => updateCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
                         <Plus className="w-3 h-3" />
                       </Button>
                     </div>
