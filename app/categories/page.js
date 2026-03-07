@@ -473,6 +473,29 @@ function calcGst(price, gstSlab) {
   };
 }
 
+// Groups cart items by GST slab and extracts the GST component from each group.
+// Prices are GST-inclusive, so GST is extracted (not added on top).
+function calcCartGstBreakdown(cart) {
+  const slabTotals = {};
+  for (const item of cart) {
+    const slab = item.gstSlab || 0;
+    const lineTotal = (item.price || 0) * (item.quantity || 1);
+    slabTotals[slab] = (slabTotals[slab] || 0) + lineTotal;
+  }
+  let totalGst = 0;
+  const slabs = Object.entries(slabTotals)
+    .map(([slab, total]) => {
+      const rate = Number(slab);
+      if (rate === 0) return { rate, total, taxable: total, gst: 0, cgst: 0, sgst: 0 };
+      const taxable = total / (1 + rate / 100);
+      const gst = total - taxable;
+      totalGst += gst;
+      return { rate, total, taxable, gst, cgst: gst / 2, sgst: gst / 2 };
+    })
+    .sort((a, b) => a.rate - b.rate);
+  return { slabs, totalGst };
+}
+
 // ============ PRODUCT PAGE ============
 function ProductPage({ category, onBack }) {
   const { cart, addToCart, updateCartQuantity, removeFromCart } = useApp();
@@ -505,21 +528,22 @@ function ProductPage({ category, onBack }) {
       quantity: 1,
       image: product.image,
       sku: product.sku || '',
+      gstSlab: product.gstSlab || 0,
     });
     toast.success(`${product.name} added to cart`);
   };
 
   const handleIncrease = (product) => {
     const qty = getCartQty(product.id);
-    updateCartQuantity(product.id, product.id, qty + 1);
+    updateCartQuantity(product.id, qty + 1);
   };
 
   const handleDecrease = (product) => {
     const qty = getCartQty(product.id);
     if (qty <= 1) {
-      removeFromCart(product.id, product.id);
+      removeFromCart(product.id);
     } else {
-      updateCartQuantity(product.id, product.id, qty - 1);
+      updateCartQuantity(product.id, qty - 1);
     }
   };
 
@@ -712,11 +736,58 @@ function CartPage({ onCheckout, onBack }) {
           <Card className="p-6 sticky top-24">
             <h3 className="font-semibold text-lg mb-4">Order Summary</h3>
             <div className="space-y-3">
-              <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>₹{cartTotal}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Subtotal ({cart.length} items)</span><span>₹{cartTotal}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">Shipping</span><span className="text-green-600">Free</span></div>
               <Separator />
               <div className="flex justify-between text-lg font-bold"><span>Total</span><span>₹{cartTotal}</span></div>
             </div>
+            {/* GST Breakdown */}
+            {(() => {
+              const { slabs, totalGst } = calcCartGstBreakdown(cart);
+              if (slabs.length === 0) return null;
+              return (
+                <div className="mt-4 pt-4 border-t">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">GST Breakdown (incl. in total)</p>
+                  <div className="space-y-1">
+                    {slabs.map(s => (
+                      <div key={s.rate} className="text-xs text-muted-foreground">
+                        {s.rate === 0 ? (
+                          <div className="flex justify-between">
+                            <span>0% GST (Exempt)</span>
+                            <span>₹{s.total.toFixed(2)}</span>
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <div className="flex justify-between font-medium text-foreground">
+                              <span>{s.rate}% GST items</span>
+                              <span>₹{s.total.toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between pl-2">
+                              <span>Taxable value</span>
+                              <span>₹{s.taxable.toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between pl-2">
+                              <span>CGST @{s.rate / 2}%</span>
+                              <span>₹{s.cgst.toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between pl-2">
+                              <span>SGST @{s.rate / 2}%</span>
+                              <span>₹{s.sgst.toFixed(2)}</span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    {totalGst > 0 && (
+                      <div className="flex justify-between text-xs font-semibold pt-1 border-t mt-1">
+                        <span>Total GST included</span>
+                        <span>₹{totalGst.toFixed(2)}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
             <Button className="w-full mt-6" size="lg" onClick={onCheckout}>Proceed to Checkout</Button>
           </Card>
         </div>
@@ -996,6 +1067,54 @@ function CheckoutPage({ onSuccess, onBack }) {
                   </div>
                 )}
 
+                {/* GST Breakdown */}
+                {(() => {
+                  const { slabs, totalGst } = calcCartGstBreakdown(cart);
+                  if (slabs.length === 0) return null;
+                  return (
+                    <div className="mt-4 pt-4 border-t">
+                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">GST Breakdown (incl. in total)</p>
+                      <div className="space-y-1">
+                        {slabs.map(s => (
+                          <div key={s.rate} className="text-xs text-muted-foreground">
+                            {s.rate === 0 ? (
+                              <div className="flex justify-between">
+                                <span>0% GST (Exempt)</span>
+                                <span>₹{s.total.toFixed(2)}</span>
+                              </div>
+                            ) : (
+                              <div className="space-y-0.5">
+                                <div className="flex justify-between font-medium text-foreground">
+                                  <span>{s.rate}% GST items</span>
+                                  <span>₹{s.total.toFixed(2)}</span>
+                                </div>
+                                <div className="flex justify-between pl-2">
+                                  <span>Taxable value</span>
+                                  <span>₹{s.taxable.toFixed(2)}</span>
+                                </div>
+                                <div className="flex justify-between pl-2">
+                                  <span>CGST @{s.rate / 2}%</span>
+                                  <span>₹{s.cgst.toFixed(2)}</span>
+                                </div>
+                                <div className="flex justify-between pl-2">
+                                  <span>SGST @{s.rate / 2}%</span>
+                                  <span>₹{s.sgst.toFixed(2)}</span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        {totalGst > 0 && (
+                          <div className="flex justify-between text-xs font-semibold pt-1 border-t mt-1">
+                            <span>Total GST included</span>
+                            <span>₹{totalGst.toFixed(2)}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <Button className="w-full mt-6 hidden lg:flex" size="lg" onClick={handlePlaceOrder} disabled={loading}>
                   {loading ? 'Processing...' : 'Place Order'}
                 </Button>
@@ -1263,6 +1382,7 @@ function SearchPage({ onSelectCategory }) {
       quantity: qty,
       image: product.image,
       sku: product.sku || '',
+      gstSlab: product.gstSlab || 0,
     });
     setQuantities(prev => ({ ...prev, [product.id]: 0 }));
     toast.success(`${product.name} added to cart`);
