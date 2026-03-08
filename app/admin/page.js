@@ -94,6 +94,17 @@ export default function AdminPage() {
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [ordersView, setOrdersView] = useState('list'); // 'list' | 'production'
 
+  // Status change note modal
+  const [showStatusNoteModal, setShowStatusNoteModal] = useState(false);
+  const [pendingStatusChange, setPendingStatusChange] = useState(null); // { orderId, newStatus, order }
+  const [statusNote, setStatusNote] = useState('');
+  const [statusNoteLoading, setStatusNoteLoading] = useState(false);
+
+  // Bulk order update (for confirmed orders)
+  const [selectedOrderIds, setSelectedOrderIds] = useState(new Set());
+  const [bulkStatus, setBulkStatus] = useState('');
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+
   // Form states
   const [categoryForm, setCategoryForm] = useState({ code: '', name: '', description: '', image: '' });
   const [productForm, setProductForm] = useState({
@@ -111,6 +122,11 @@ export default function AdminPage() {
   useEffect(() => {
     if (user?.isAdmin) loadAdminData();
   }, [user]);
+
+  useEffect(() => {
+    setSelectedOrderIds(new Set());
+    setBulkStatus('');
+  }, [orderStatusFilter]);
 
   const loadAdminData = async () => {
     try {
@@ -206,12 +222,48 @@ export default function AdminPage() {
     setDeletingId(null);
   };
 
-  const handleUpdateOrder = async (orderId, status) => {
+  const executeStatusChange = async (orderId, newStatus, note) => {
     try {
-      await api.put(`/orders/${orderId}`, { status });
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status } : o));
+      await api.put(`/orders/${orderId}`, { status: newStatus, ...(note ? { note } : {}) });
+      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
       toast.success('Order updated');
     } catch { toast.error('Failed to update order'); }
+  };
+
+  const handleUpdateOrder = (orderId, status) => {
+    if (status === 'confirmed' || status === 'cancelled') {
+      const order = orders.find(o => o.id === orderId);
+      setPendingStatusChange({ orderId, newStatus: status, order });
+      setStatusNote('');
+      setShowStatusNoteModal(true);
+      return;
+    }
+    executeStatusChange(orderId, status);
+  };
+
+  const confirmStatusChange = async () => {
+    if (!pendingStatusChange) return;
+    setStatusNoteLoading(true);
+    await executeStatusChange(pendingStatusChange.orderId, pendingStatusChange.newStatus, statusNote.trim() || undefined);
+    setStatusNoteLoading(false);
+    setShowStatusNoteModal(false);
+    setPendingStatusChange(null);
+    setStatusNote('');
+  };
+
+  const handleBulkUpdate = async () => {
+    if (!bulkStatus || selectedOrderIds.size === 0) return;
+    setBulkUpdating(true);
+    try {
+      await Promise.all([...selectedOrderIds].map(id =>
+        api.put(`/orders/${id}`, { status: bulkStatus })
+      ));
+      setOrders(prev => prev.map(o => selectedOrderIds.has(o.id) ? { ...o, status: bulkStatus } : o));
+      toast.success(`${selectedOrderIds.size} order${selectedOrderIds.size !== 1 ? 's' : ''} updated to "${bulkStatus}"`);
+      setSelectedOrderIds(new Set());
+      setBulkStatus('');
+    } catch { toast.error('Failed to bulk update orders'); }
+    setBulkUpdating(false);
   };
 
   const handleDeleteOrder = async (order) => {
@@ -1028,42 +1080,100 @@ export default function AdminPage() {
 
               return (
                 <Card className="p-4 sm:p-6">
-                  <h3 className="font-semibold mb-4">Orders ({filtered.length})</h3>
+                  <div className="flex items-center gap-3 mb-4">
+                    {orderStatusFilter === 'confirmed' && filtered.length > 0 && (
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-gray-300 accent-amber-600 flex-shrink-0"
+                        checked={selectedOrderIds.size === filtered.length}
+                        onChange={(e) => {
+                          if (e.target.checked) setSelectedOrderIds(new Set(filtered.map(o => o.id)));
+                          else setSelectedOrderIds(new Set());
+                        }}
+                      />
+                    )}
+                    <h3 className="font-semibold flex-1">Orders ({filtered.length})</h3>
+                  </div>
+
+                  {orderStatusFilter === 'confirmed' && selectedOrderIds.size > 0 && (
+                    <div className="flex items-center gap-2 p-3 mb-3 bg-amber-50 border border-amber-200 rounded-lg flex-wrap">
+                      <span className="text-sm font-medium text-amber-800">
+                        {selectedOrderIds.size} order{selectedOrderIds.size !== 1 ? 's' : ''} selected
+                      </span>
+                      <div className="flex-1" />
+                      <Select value={bulkStatus} onValueChange={setBulkStatus}>
+                        <SelectTrigger className="w-40 h-8 text-xs">
+                          <SelectValue placeholder="Change status to…" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="shipped">Shipped</SelectItem>
+                          <SelectItem value="delivered">Delivered</SelectItem>
+                          <SelectItem value="cancelled">Cancelled</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Button size="sm" className="h-8" onClick={handleBulkUpdate} disabled={!bulkStatus || bulkUpdating}>
+                        {bulkUpdating ? 'Updating…' : 'Apply'}
+                      </Button>
+                      <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={() => setSelectedOrderIds(new Set())}>
+                        Clear
+                      </Button>
+                    </div>
+                  )}
+
                   {filtered.length === 0 ? (
                     <p className="text-muted-foreground text-center py-8">No orders found</p>
                   ) : (
                     <div className="space-y-3">
                       {filtered.map(order => (
                         <div key={order.id} className="border rounded-lg p-3 sm:p-4 hover:shadow-md transition-shadow">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
-                            <div className="cursor-pointer" onClick={() => { setSelectedOrderDetail(order); setShowOrderDetailModal(true); }}>
-                              <p className="font-semibold text-primary hover:underline text-sm">{order.orderNumber}</p>
-                              <p className="text-xs text-muted-foreground">{new Date(order.createdAt).toLocaleString('en-IN')}</p>
+                          <div className="flex items-start gap-2">
+                            {orderStatusFilter === 'confirmed' && (
+                              <input
+                                type="checkbox"
+                                className="mt-1 h-4 w-4 rounded border-gray-300 accent-amber-600 flex-shrink-0"
+                                checked={selectedOrderIds.has(order.id)}
+                                onChange={(e) => {
+                                  setSelectedOrderIds(prev => {
+                                    const next = new Set(prev);
+                                    if (e.target.checked) next.add(order.id);
+                                    else next.delete(order.id);
+                                    return next;
+                                  });
+                                }}
+                              />
+                            )}
+                            <div className="flex-1 min-w-0">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
+                                <div className="cursor-pointer" onClick={() => { setSelectedOrderDetail(order); setShowOrderDetailModal(true); }}>
+                                  <p className="font-semibold text-primary hover:underline text-sm">{order.orderNumber}</p>
+                                  <p className="text-xs text-muted-foreground">{new Date(order.createdAt).toLocaleString('en-IN')}</p>
+                                </div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Status history" onClick={(e) => handleViewHistory(order, e)}>
+                                    <Clock className="w-4 h-4 text-muted-foreground" />
+                                  </Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Delete order" onClick={() => handleDeleteOrder(order)}>
+                                    <Trash2 className="w-4 h-4 text-destructive" />
+                                  </Button>
+                                  <Select value={order.status} onValueChange={(v) => handleUpdateOrder(order.id, v)}>
+                                    <SelectTrigger className="w-28 h-8 text-xs"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="pending">Pending</SelectItem>
+                                      <SelectItem value="confirmed">Confirmed</SelectItem>
+                                      <SelectItem value="shipped">Shipped</SelectItem>
+                                      <SelectItem value="delivered">Delivered</SelectItem>
+                                      <SelectItem value="cancelled">Cancelled</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                  <p className="font-bold text-sm">₹{order.totalAmount}</p>
+                                </div>
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                <span className="font-medium">{order.customerName || order.customerDetails?.name || 'N/A'}</span>
+                                {order.storeName && <span> · {order.storeName}</span>}
+                                <span> · {order.items?.length || 0} items</span>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Status history" onClick={(e) => handleViewHistory(order, e)}>
-                                <Clock className="w-4 h-4 text-muted-foreground" />
-                              </Button>
-                              <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" title="Delete order" onClick={() => handleDeleteOrder(order)}>
-                                <Trash2 className="w-4 h-4 text-destructive" />
-                              </Button>
-                              <Select value={order.status} onValueChange={(v) => handleUpdateOrder(order.id, v)}>
-                                <SelectTrigger className="w-28 h-8 text-xs"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="pending">Pending</SelectItem>
-                                  <SelectItem value="confirmed">Confirmed</SelectItem>
-                                  <SelectItem value="shipped">Shipped</SelectItem>
-                                  <SelectItem value="delivered">Delivered</SelectItem>
-                                  <SelectItem value="cancelled">Cancelled</SelectItem>
-                                </SelectContent>
-                              </Select>
-                              <p className="font-bold text-sm">₹{order.totalAmount}</p>
-                            </div>
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            <span className="font-medium">{order.customerName || order.customerDetails?.name || 'N/A'}</span>
-                            {order.storeName && <span> · {order.storeName}</span>}
-                            <span> · {order.items?.length || 0} items</span>
                           </div>
                         </div>
                       ))}
@@ -1897,6 +2007,50 @@ export default function AdminPage() {
 
           <DialogFooter>
             <Button onClick={() => setShowImportResults(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Status Change Note Modal */}
+      <Dialog open={showStatusNoteModal} onOpenChange={(open) => {
+        if (!open && !statusNoteLoading) { setShowStatusNoteModal(false); setPendingStatusChange(null); setStatusNote(''); }
+      }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {pendingStatusChange?.newStatus === 'confirmed' ? 'Confirm Order' : 'Cancel Order'}
+            </DialogTitle>
+            <DialogDescription>
+              Changing <span className="font-semibold">{pendingStatusChange?.order?.orderNumber}</span> to{' '}
+              <span className="font-semibold capitalize">{pendingStatusChange?.newStatus}</span>.
+              Add a note for clarity (optional).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2 space-y-1">
+            <Textarea
+              placeholder={
+                pendingStatusChange?.newStatus === 'confirmed'
+                  ? 'e.g. Order confirmed and being prepared for dispatch'
+                  : 'e.g. Order cancelled due to item unavailability'
+              }
+              value={statusNote}
+              onChange={(e) => setStatusNote(e.target.value)}
+              rows={3}
+              maxLength={300}
+            />
+            <p className="text-xs text-muted-foreground text-right">{statusNote.length}/300</p>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => { setShowStatusNoteModal(false); setPendingStatusChange(null); setStatusNote(''); }}
+              disabled={statusNoteLoading}
+            >
+              Cancel
+            </Button>
+            <Button onClick={confirmStatusChange} disabled={statusNoteLoading}>
+              {statusNoteLoading ? 'Updating…' : 'Confirm'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
