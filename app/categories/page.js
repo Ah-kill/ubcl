@@ -430,11 +430,11 @@ function CategoryPage({ onSelectCategory }) {
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                 />
               </div>
-              <p className="text-xs sm:text-sm font-medium text-center leading-tight line-clamp-2 px-0.5">
+              <p className="text-sm font-medium text-center leading-tight line-clamp-2 px-0.5">
                 {category.name}
               </p>
               {category.description && (
-                <p className="text-[10px] text-muted-foreground text-center leading-tight line-clamp-1 px-0.5 mt-0.5">
+                <p className="text-xs text-muted-foreground text-center leading-tight line-clamp-1 px-0.5 mt-0.5">
                   {category.description}
                 </p>
               )}
@@ -458,9 +458,9 @@ function CategoryPage({ onSelectCategory }) {
                 />
               </div>
               <div className="flex-1 min-w-0">
-                <h3 className="font-semibold text-sm sm:text-base">{category.name}</h3>
+                <h3 className="font-semibold text-base sm:text-lg">{category.name}</h3>
                 {category.description && (
-                  <p className="text-xs text-muted-foreground truncate">{category.description}</p>
+                  <p className="text-sm text-muted-foreground truncate">{category.description}</p>
                 )}
               </div>
               <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
@@ -605,18 +605,18 @@ function ProductPage({ category, onBack }) {
                 </div>
                 {/* Info */}
                 <div className="p-2.5 border-t bg-white flex flex-col flex-1">
-                  <h3 className="text-sm sm:text-base font-semibold leading-tight line-clamp-2 mb-1">{product.name}</h3>
+                  <h3 className="text-base font-semibold leading-tight line-clamp-2 mb-1">{product.name}</h3>
                   {product.description && (
-                    <p className="text-xs text-muted-foreground leading-tight line-clamp-2 mb-1">{product.description}</p>
+                    <p className="text-sm text-muted-foreground leading-tight line-clamp-2 mb-1">{product.description}</p>
                   )}
                   {product.sku && (
-                    <p className="text-[10px] font-mono text-muted-foreground mb-1">SKU: {product.sku}</p>
+                    <p className="text-xs font-mono text-muted-foreground mb-1">SKU: {product.sku}</p>
                   )}
-                  <p className="text-sm sm:text-base font-bold text-primary mb-0.5">
+                  <p className="text-base sm:text-lg font-bold text-primary mb-0.5">
                     ₹{(product.price || 0).toLocaleString('en-IN')}
                   </p>
                   {gst ? (
-                    <div className="text-[10px] text-muted-foreground mb-2 leading-tight">
+                    <div className="text-xs text-muted-foreground mb-2 leading-tight">
                       <span>Incl. {gst.rate}% GST</span>
                       <span className="mx-1">·</span>
                       <span>Taxable ₹{gst.taxable}</span>
@@ -624,7 +624,7 @@ function ProductPage({ category, onBack }) {
                       <span>CGST ₹{gst.cgst} + SGST ₹{gst.sgst}</span>
                     </div>
                   ) : (
-                    <div className="text-[10px] text-muted-foreground mb-2">0% GST (Exempt)</div>
+                    <div className="text-xs text-muted-foreground mb-2">0% GST (Exempt)</div>
                   )}
                   {/* Swiggy-style cart control */}
                   <div className="mt-auto">
@@ -705,7 +705,7 @@ function CartPage({ onCheckout, onBack }) {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h3 className="font-semibold text-sm sm:text-base truncate">{item.productName}</h3>
-                      {item.sku && <p className="text-[10px] text-muted-foreground font-mono">SKU: {item.sku}</p>}
+                      {item.sku && <p className="text-xs text-muted-foreground font-mono">SKU: {item.sku}</p>}
                       <p className="font-medium text-primary text-sm">₹{item.price}</p>
                     </div>
                     <Button variant="ghost" size="icon" className="h-9 w-9 flex-shrink-0"
@@ -1465,8 +1465,8 @@ function SearchPage({ onSelectCategory }) {
                         alt={cat.name} className="w-full h-full object-cover" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-sm">{cat.name}</p>
-                      {cat.description && <p className="text-xs text-muted-foreground truncate">{cat.description}</p>}
+                      <p className="font-semibold text-base">{cat.name}</p>
+                      {cat.description && <p className="text-sm text-muted-foreground truncate">{cat.description}</p>}
                     </div>
                     <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
                   </div>
@@ -1500,14 +1500,14 @@ function SearchPage({ onSelectCategory }) {
                           alt={product.name} className="w-full h-full object-contain p-2" />
                       </div>
                       <div className="p-2.5 border-t bg-white flex flex-col flex-1">
-                        <h3 className="text-xs sm:text-sm font-semibold leading-tight line-clamp-2 mb-1">{product.name}</h3>
+                        <h3 className="text-sm sm:text-base font-semibold leading-tight line-clamp-2 mb-1">{product.name}</h3>
                         {product.categoryName && (
-                          <p className="text-[10px] text-muted-foreground mb-1">{product.categoryName}</p>
+                          <p className="text-xs text-muted-foreground mb-1">{product.categoryName}</p>
                         )}
                         {product.sku && (
-                          <p className="text-[10px] font-mono text-muted-foreground mb-1">SKU: {product.sku}</p>
+                          <p className="text-xs font-mono text-muted-foreground mb-1">SKU: {product.sku}</p>
                         )}
-                        <p className="text-xs font-bold text-primary mb-2">
+                        <p className="text-sm font-bold text-primary mb-2">
                           ₹{(product.price || 0).toLocaleString('en-IN')}
                         </p>
                         {/* Qty stepper */}
