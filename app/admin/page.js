@@ -17,7 +17,7 @@ import {
   ShoppingCart, Package, User, MapPin, Plus, Trash2, LogOut,
   LayoutDashboard, Users, ShoppingBag, Grid, AlertCircle, Edit,
   Upload, Download, CheckCircle, XCircle, FileSpreadsheet, Settings,
-  EyeOff, RotateCcw, Clock
+  EyeOff, RotateCcw, Clock, Menu, X
 } from 'lucide-react';
 import { useApp, api } from '@/app/providers';
 import InstallPrompt from '@/components/install-prompt';
