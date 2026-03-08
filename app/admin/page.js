@@ -40,6 +40,7 @@ export default function AdminPage() {
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [stats, setStats] = useState(null);
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
@@ -565,27 +566,91 @@ export default function AdminPage() {
     );
   }
 
+  const navItems = [
+    { value: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
+    { value: 'categories', label: 'Categories', icon: <Grid className="w-5 h-5" /> },
+    { value: 'products', label: 'Products', icon: <Package className="w-5 h-5" /> },
+    { value: 'orders', label: 'Orders', icon: <ShoppingBag className="w-5 h-5" /> },
+    { value: 'users', label: 'Customers', icon: <Users className="w-5 h-5" /> },
+    { value: 'settings', label: 'Settings', icon: <Settings className="w-5 h-5" /> },
+  ];
+
   return (
     <div className="min-h-screen bg-muted/30">
+      {/* Sidebar Overlay */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/40 z-40"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Slide-out Sidebar */}
+      <div className={`fixed top-0 left-0 h-full w-64 bg-white shadow-xl z-50 flex flex-col transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        {/* Sidebar Header */}
+        <div className="flex items-center justify-between px-4 py-4 border-b">
+          <div className="flex items-center gap-2">
+            <img src="/logo.jpg" alt="UBCL Logo" className="w-8 h-8 rounded-lg object-contain" />
+            <span className="font-bold text-sm">Admin Panel</span>
+          </div>
+          <button onClick={() => setSidebarOpen(false)} className="p-1 rounded hover:bg-muted">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Nav Items */}
+        <nav className="flex-1 overflow-y-auto py-3">
+          {navItems.map(item => (
+            <button
+              key={item.value}
+              onClick={() => { setActiveTab(item.value); setSidebarOpen(false); }}
+              className={`w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/60 ${activeTab === item.value ? 'text-amber-700 bg-amber-50 border-r-2 border-amber-600' : 'text-foreground'}`}
+            >
+              <span className={activeTab === item.value ? 'text-amber-700' : 'text-muted-foreground'}>{item.icon}</span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        {/* Sidebar Footer */}
+        <div className="border-t p-4 space-y-2">
+          <button
+            onClick={() => { router.push('/categories'); setSidebarOpen(false); }}
+            className="w-full flex items-center gap-3 px-2 py-2 text-sm text-foreground rounded hover:bg-muted/60"
+          >
+            <ShoppingCart className="w-4 h-4 text-muted-foreground" /> View Shop
+          </button>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-2 py-2 text-sm text-foreground rounded hover:bg-muted/60"
+          >
+            <LogOut className="w-4 h-4 text-muted-foreground" /> Logout
+          </button>
+        </div>
+      </div>
+
       {/* Admin Header */}
-      <header className="bg-white border-b sticky top-0 z-50">
+      <header className="bg-white border-b sticky top-0 z-30">
         <div className="container mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img src="/logo.jpg" alt="UBCL Logo" className="w-10 h-10 rounded-lg object-contain" />
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="p-2 rounded-lg hover:bg-muted transition-colors"
+              title="Menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <img src="/logo.jpg" alt="UBCL Logo" className="w-8 h-8 rounded-lg object-contain" />
             <div>
-              <h1 className="font-bold">Admin Panel</h1>
+              <h1 className="font-bold text-sm leading-tight">
+                {navItems.find(n => n.value === activeTab)?.label || 'Admin Panel'}
+              </h1>
               <p className="text-xs text-muted-foreground">UBCL · {user?.name || user?.email}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="icon" className="h-8 w-8 sm:hidden" onClick={() => router.push('/categories')} title="View Shop">
+            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => router.push('/categories')} title="View Shop">
               <ShoppingCart className="w-4 h-4" />
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => router.push('/categories')} className="hidden sm:flex">
-              <ShoppingCart className="w-4 h-4 mr-2" /> View Shop
-            </Button>
-            <Button variant="ghost" size="sm" onClick={handleLogout}>
-              <LogOut className="w-4 h-4 mr-2" /> <span className="hidden sm:inline">Logout</span>
             </Button>
             <UserAvatar user={user} size={8} />
           </div>
@@ -594,26 +659,7 @@ export default function AdminPage() {
 
       <div className="container mx-auto px-4 py-6">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="mb-6 flex-wrap h-auto gap-1">
-            <TabsTrigger value="dashboard" className="flex items-center gap-1.5">
-              <LayoutDashboard className="w-4 h-4" /><span className="hidden sm:inline">Dashboard</span>
-            </TabsTrigger>
-            <TabsTrigger value="categories" className="flex items-center gap-1.5">
-              <Grid className="w-4 h-4" /><span className="hidden sm:inline">Categories</span>
-            </TabsTrigger>
-            <TabsTrigger value="products" className="flex items-center gap-1.5">
-              <Package className="w-4 h-4" /><span className="hidden sm:inline">Products</span>
-            </TabsTrigger>
-            <TabsTrigger value="orders" className="flex items-center gap-1.5">
-              <ShoppingBag className="w-4 h-4" /><span className="hidden sm:inline">Orders</span>
-            </TabsTrigger>
-            <TabsTrigger value="users" className="flex items-center gap-1.5">
-              <Users className="w-4 h-4" /><span className="hidden sm:inline">Customers</span>
-            </TabsTrigger>
-            <TabsTrigger value="settings" className="flex items-center gap-1.5">
-              <Settings className="w-4 h-4" /><span className="hidden sm:inline">Settings</span>
-            </TabsTrigger>
-          </TabsList>
+          <TabsList className="hidden" />
 
           {/* Dashboard */}
           <TabsContent value="dashboard">
