@@ -20,21 +20,31 @@ import { useApp, api } from '@/app/providers';
 import { calculateOrderPricing } from '@/lib/pricing-config';
 import InstallPrompt from '@/components/install-prompt';
 
-// ============ SHARED PROFILE FORM VALIDATION ============
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// ============ USER AVATAR ============
+function UserAvatar({ user, size = 8 }) {
+  const cls = `w-${size} h-${size} rounded-full object-cover flex-shrink-0`;
+  const initials = (user?.name || user?.email || '?').charAt(0).toUpperCase();
+  if (user?.photoURL) {
+    return <img src={user.photoURL} alt={user.name || 'User'} className={cls} referrerPolicy="no-referrer" />;
+  }
+  return (
+    <div className={`w-${size} h-${size} rounded-full bg-amber-100 flex items-center justify-center font-semibold text-amber-800 flex-shrink-0 text-sm`}>
+      {initials}
+    </div>
+  );
+}
 
+// ============ SHARED PROFILE FORM VALIDATION ============
 function validateProfileForm(form) {
   const errs = {};
   if (!form.name.trim()) errs.name = 'Name is required';
-  if (!form.email.trim()) errs.email = 'Email is required';
-  else if (!EMAIL_RE.test(form.email.trim())) errs.email = 'Enter a valid email address';
   return errs;
 }
 
 // ============ ONBOARDING DIALOG ============
 function OnboardingDialog({ open, onComplete }) {
   const { user, login } = useApp();
-  const [form, setForm] = useState({ name: '', email: '', storeName: '', address: '' });
+  const [form, setForm] = useState({ name: '', phone: '', storeName: '', address: '' });
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
 
@@ -77,10 +87,9 @@ function OnboardingDialog({ open, onComplete }) {
             {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ob-email">Email <span className="text-destructive">*</span></Label>
-            <Input id="ob-email" type="email" placeholder="Enter your email" value={form.email}
-              onChange={(e) => setField('email', e.target.value)} />
-            {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+            <Label htmlFor="ob-phone">Phone Number</Label>
+            <Input id="ob-phone" type="tel" placeholder="10-digit mobile number" value={form.phone}
+              onChange={(e) => setField('phone', e.target.value.replace(/\D/g, '').slice(0, 10))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="ob-storeName">Store Name</Label>
@@ -106,7 +115,7 @@ function OnboardingDialog({ open, onComplete }) {
 // ============ EDIT PROFILE DIALOG ============
 function EditProfileDialog({ open, onClose }) {
   const { user, login } = useApp();
-  const [form, setForm] = useState({ name: '', email: '', storeName: '', address: '' });
+  const [form, setForm] = useState({ name: '', phone: '', storeName: '', address: '' });
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
 
@@ -114,7 +123,7 @@ function EditProfileDialog({ open, onClose }) {
     if (open && user) {
       setForm({
         name: user.name || '',
-        email: user.email || '',
+        phone: user.phone || '',
         storeName: user.storeName || '',
         address: user.address || '',
       });
@@ -154,11 +163,11 @@ function EditProfileDialog({ open, onClose }) {
           <DialogDescription>Update your account and business details</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-4">
-          {/* Phone — read-only */}
+          {/* Email — read-only (from Google account) */}
           <div className="space-y-2">
-            <Label>Phone Number</Label>
-            <Input value={user?.phone ? `+91 ${user.phone}` : ''} disabled className="bg-muted text-muted-foreground" />
-            <p className="text-xs text-muted-foreground">Phone number cannot be changed</p>
+            <Label>Google Account</Label>
+            <Input value={user?.email || ''} disabled className="bg-muted text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">Email is linked to your Google account and cannot be changed</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="ep-name">Your Name <span className="text-destructive">*</span></Label>
@@ -167,10 +176,9 @@ function EditProfileDialog({ open, onClose }) {
             {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ep-email">Email <span className="text-destructive">*</span></Label>
-            <Input id="ep-email" type="email" placeholder="Enter your email" value={form.email}
-              onChange={(e) => setField('email', e.target.value)} />
-            {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+            <Label htmlFor="ep-phone">Phone Number</Label>
+            <Input id="ep-phone" type="tel" placeholder="10-digit mobile number" value={form.phone || ''}
+              onChange={(e) => setField('phone', e.target.value.replace(/\D/g, '').slice(0, 10))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="ep-storeName">Store Name</Label>
@@ -245,8 +253,9 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin, onEditProfile }) {
               )}
             </Button>
             <div className="hidden sm:flex items-center gap-2 pl-2 border-l">
+              <UserAvatar user={user} size={8} />
               <div className="text-right">
-                <p className="text-sm font-medium">{user?.name || user?.phone}</p>
+                <p className="text-sm font-medium">{user?.name || user?.email}</p>
                 <p className="text-xs text-muted-foreground">{user?.storeName || 'Customer'}</p>
               </div>
               <Button variant="ghost" size="icon" title="Edit Profile" onClick={onEditProfile}>
@@ -286,9 +295,12 @@ function Header({ onNavigate, currentPage, onSwitchToAdmin, onEditProfile }) {
               )}
               <Separator />
               <div className="flex items-center justify-between px-4 py-2">
-                <div>
-                  <p className="text-sm font-medium">{user?.name || user?.phone}</p>
-                  <p className="text-xs text-muted-foreground">{user?.storeName || 'Customer'}</p>
+                <div className="flex items-center gap-2">
+                  <UserAvatar user={user} size={8} />
+                  <div>
+                    <p className="text-sm font-medium">{user?.name || user?.email}</p>
+                    <p className="text-xs text-muted-foreground">{user?.storeName || 'Customer'}</p>
+                  </div>
                 </div>
                 <Button variant="ghost" size="sm" onClick={handleLogout}>
                   <LogOut className="w-4 h-4 mr-2" /> Logout

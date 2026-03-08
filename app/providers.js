@@ -163,6 +163,7 @@ export function AppProvider({ children }) {
       price: product.price,
       quantity: isPrebuilt ? product.quantity : (quantity || 1),
       image: product.image || null,
+      gstSlab: product.gstSlab ?? 0,
     };
     setCart(prev => {
       const existingIndex = prev.findIndex(i => i.productId === item.productId);

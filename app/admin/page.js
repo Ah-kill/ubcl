@@ -22,6 +22,19 @@ import {
 import { useApp, api } from '@/app/providers';
 import InstallPrompt from '@/components/install-prompt';
 
+function UserAvatar({ user, size = 8 }) {
+  const cls = `w-${size} h-${size} rounded-full object-cover flex-shrink-0`;
+  const initials = (user?.name || user?.email || '?').charAt(0).toUpperCase();
+  if (user?.photoURL) {
+    return <img src={user.photoURL} alt={user.name || 'Admin'} className={cls} referrerPolicy="no-referrer" />;
+  }
+  return (
+    <div className={`w-${size} h-${size} rounded-full bg-amber-100 flex items-center justify-center font-semibold text-amber-800 flex-shrink-0 text-sm`}>
+      {initials}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const { user, logout, isLoading } = useApp();
   const router = useRouter();
@@ -57,8 +70,9 @@ export default function AdminPage() {
 
   // Add admin form
   const [showAddAdminModal, setShowAddAdminModal] = useState(false);
-  const [addAdminForm, setAddAdminForm] = useState({ phone: '', name: '', storeName: '', address: '' });
+  const [addAdminForm, setAddAdminForm] = useState({ email: '', name: '', storeName: '', address: '' });
   const [addAdminLoading, setAddAdminLoading] = useState(false);
+  const [userActionLoading, setUserActionLoading] = useState(null);
 
   // Modal states
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -228,19 +242,30 @@ export default function AdminPage() {
     try {
       const result = await api.put(`/users/${targetUser.id}`, { isAdmin: makeAdmin });
       if (result.error) { toast.error(result.error); return; }
-      toast.success(makeAdmin ? `${targetUser.name || targetUser.phone} is now an admin` : 'Admin access revoked');
+      toast.success(makeAdmin ? `${targetUser.name || targetUser.email} is now an admin` : 'Admin access revoked');
       refreshUsers();
     } catch { toast.error('Failed to update user'); }
   };
 
-  const handleAddAdminByPhone = async () => {
-    const phone = addAdminForm.phone.trim().replace(/\D/g, '');
-    if (phone.length < 10) { toast.error('Enter a valid 10-digit phone number'); return; }
+  const handleApproveUser = async (userId, status) => {
+    setUserActionLoading(userId);
+    try {
+      const result = await api.put(`/users/${userId}`, { status });
+      if (result.error) { toast.error(result.error); return; }
+      toast.success(status === 'approved' ? 'User approved — they can now place orders' : 'User rejected');
+      refreshUsers();
+    } catch { toast.error('Failed to update user'); }
+    setUserActionLoading(null);
+  };
+
+  const handleAddAdminByEmail = async () => {
+    const email = addAdminForm.email.trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast.error('Enter a valid email address'); return; }
     if (!addAdminForm.name.trim()) { toast.error('Name is required'); return; }
     setAddAdminLoading(true);
     try {
       const result = await api.post('/users', {
-        phone,
+        email,
         name: addAdminForm.name.trim() || undefined,
         storeName: addAdminForm.storeName.trim() || undefined,
         address: addAdminForm.address.trim() || undefined,
@@ -248,9 +273,9 @@ export default function AdminPage() {
       if (result.error) {
         toast.error(result.error);
       } else {
-        toast.success(`${result.user?.name || phone} is now an admin`);
+        toast.success(`${result.user?.name || email} is now an admin`);
         setShowAddAdminModal(false);
-        setAddAdminForm({ phone: '', name: '', storeName: '', address: '' });
+        setAddAdminForm({ email: '', name: '', storeName: '', address: '' });
         refreshUsers();
       }
     } catch { toast.error('Failed to add admin'); }
@@ -410,6 +435,33 @@ export default function AdminPage() {
     }
   };
 
+  const downloadProductionExport = async () => {
+    try {
+      const token = localStorage.getItem('b2b_token');
+      const params = new URLSearchParams();
+      if (orderDateFrom) params.set('from', orderDateFrom);
+      if (orderDateTo) params.set('to', orderDateTo);
+      if (orderStatusFilter && orderStatusFilter !== 'all') params.set('status', orderStatusFilter);
+      const res = await fetch(`/api/export-production?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'Export failed');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `production_${orderDateFrom || 'all'}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Failed to download production export');
+    }
+  };
+
   const isValidImageUrl = (url) => !url || (url.startsWith('https://') && url.length > 10);
 
   const saveBannerConfig = async () => {
@@ -522,7 +574,7 @@ export default function AdminPage() {
             <img src="/logo.jpg" alt="UBCL Logo" className="w-10 h-10 rounded-lg object-contain" />
             <div>
               <h1 className="font-bold">Admin Panel</h1>
-              <p className="text-xs text-muted-foreground">UBCL · {user?.name || user?.phone}</p>
+              <p className="text-xs text-muted-foreground">UBCL · {user?.name || user?.email}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -535,6 +587,7 @@ export default function AdminPage() {
             <Button variant="ghost" size="sm" onClick={handleLogout}>
               <LogOut className="w-4 h-4 mr-2" /> <span className="hidden sm:inline">Logout</span>
             </Button>
+            <UserAvatar user={user} size={8} />
           </div>
         </div>
       </header>
@@ -827,14 +880,16 @@ export default function AdminPage() {
                 <Button size="sm" className="h-9" variant="outline" onClick={() => { setOrderDateFrom(todayStr); setOrderDateTo(todayStr); setOrderStatusFilter('all'); }}>Today</Button>
                 <Button size="sm" className="h-9" variant="outline" onClick={() => { setOrderDateFrom(''); setOrderDateTo(''); setOrderStatusFilter('all'); }}>All Time</Button>
                 <div className="flex-1" />
-                <Button size="sm" className="h-9 gap-1.5" variant="outline" onClick={downloadOrderExport}>
-                  <Download className="w-4 h-4" /> Export
+                <Button size="sm" className="h-9 gap-1.5" variant="outline"
+                  onClick={ordersView === 'production' ? downloadProductionExport : downloadOrderExport}>
+                  <Download className="w-4 h-4" />
+                  {ordersView === 'production' ? 'Export Production' : 'Export Orders'}
                 </Button>
               </div>
             </Card>
 
             {/* Sub-view toggle */}
-            <div className="flex gap-2 mb-3">
+            <div className="flex items-center gap-2 mb-3">
               <Button size="sm" variant={ordersView === 'list' ? 'default' : 'outline'} onClick={() => setOrdersView('list')}>Orders List</Button>
               <Button size="sm" variant={ordersView === 'production' ? 'default' : 'outline'} onClick={() => setOrdersView('production')}>Production Sheet</Button>
             </div>
@@ -855,41 +910,69 @@ export default function AdminPage() {
               });
 
               if (ordersView === 'production') {
-                // Consolidate all items across filtered orders
-                const consolidated = {};
+                // Consolidate by category
+                const productMap = new Map(products.map(p => [p.id, p]));
+                const categoryMap = new Map(categories.map(c => [c.id, c]));
+                const byCategory = new Map();
                 filtered.forEach(o => {
                   (o.items || []).forEach(item => {
+                    const product = productMap.get(item.productId);
+                    const catId = product?.categoryId;
+                    const catName = (catId && categoryMap.get(catId)?.name) || item.categoryName || 'Uncategorized';
+                    if (!byCategory.has(catName)) byCategory.set(catName, new Map());
+                    const catItems = byCategory.get(catName);
                     const key = item.productId || item.productName;
-                    if (!consolidated[key]) {
-                      consolidated[key] = { name: item.productName, sku: item.sku || '', image: item.image || '', qty: 0 };
-                    }
-                    consolidated[key].qty += (item.quantity || 1);
+                    if (!catItems.has(key)) catItems.set(key, { name: item.productName, sku: item.sku || '', image: item.image || '', qty: 0 });
+                    catItems.get(key).qty += (item.quantity || 1);
                   });
                 });
-                const items = Object.values(consolidated).sort((a, b) => b.qty - a.qty);
+                // Sort categories by original order
+                const catOrder = categories.map(c => c.name);
+                const sortedCats = [...byCategory.keys()].sort((a, b) => {
+                  const ai = catOrder.indexOf(a), bi = catOrder.indexOf(b);
+                  if (ai === -1 && bi === -1) return a.localeCompare(b);
+                  if (ai === -1) return 1; if (bi === -1) return -1;
+                  return ai - bi;
+                });
+                const totalItems = [...byCategory.values()].reduce((s, m) => s + m.size, 0);
+                const totalUnits = [...byCategory.values()].reduce((s, m) => s + [...m.values()].reduce((ss, i) => ss + i.qty, 0), 0);
+
                 return (
                   <Card className="p-4">
-                    <h3 className="font-semibold mb-3">Production Sheet — {filtered.length} order{filtered.length !== 1 ? 's' : ''}</h3>
-                    {items.length === 0 ? (
+                    <h3 className="font-semibold mb-4">Production Sheet — {filtered.length} order{filtered.length !== 1 ? 's' : ''}</h3>
+                    {byCategory.size === 0 ? (
                       <p className="text-muted-foreground text-center py-8">No items in selected date range</p>
                     ) : (
-                      <div className="space-y-2">
-                        {items.map((item, idx) => (
-                          <div key={idx} className="flex items-center gap-3 p-3 border rounded-lg">
-                            <img src={item.image || 'https://via.placeholder.com/40'} alt={item.name} className="w-10 h-10 rounded object-cover flex-shrink-0" />
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-sm">{item.name}</p>
-                              {item.sku && <p className="text-xs font-mono text-muted-foreground">{item.sku}</p>}
+                      <div className="space-y-6">
+                        {sortedCats.map(catName => {
+                          const catItems = [...byCategory.get(catName).values()].sort((a, b) => b.qty - a.qty);
+                          const catTotal = catItems.reduce((s, i) => s + i.qty, 0);
+                          return (
+                            <div key={catName}>
+                              <div className="flex items-center justify-between mb-2 pb-1 border-b-2" style={{borderColor: '#AA7418'}}>
+                                <h4 className="font-bold text-sm" style={{color: '#AA7418'}}>{catName}</h4>
+                                <span className="text-xs text-muted-foreground">{catItems.length} SKUs · {catTotal} units</span>
+                              </div>
+                              <div className="space-y-1.5">
+                                {catItems.map((item, idx) => (
+                                  <div key={idx} className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-muted/50">
+                                    <div className="flex-1 min-w-0">
+                                      <p className="font-medium text-sm">{item.name}</p>
+                                      {item.sku && <p className="text-xs font-mono text-muted-foreground">{item.sku}</p>}
+                                    </div>
+                                    <div className="text-right flex-shrink-0 min-w-[3rem]">
+                                      <p className="text-xl font-bold">{item.qty}</p>
+                                      <p className="text-xs text-muted-foreground">units</p>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
-                            <div className="text-right flex-shrink-0">
-                              <p className="text-xl font-bold">{item.qty}</p>
-                              <p className="text-xs text-muted-foreground">units</p>
-                            </div>
-                          </div>
-                        ))}
-                        <div className="pt-2 border-t text-sm text-muted-foreground flex justify-between">
-                          <span>Total SKUs: {items.length}</span>
-                          <span>Total Units: {items.reduce((s, i) => s + i.qty, 0)}</span>
+                          );
+                        })}
+                        <div className="pt-3 border-t-2 text-sm text-muted-foreground flex justify-between font-medium">
+                          <span>Total SKUs: {totalItems}</span>
+                          <span>Total Units: {totalUnits}</span>
                         </div>
                       </div>
                     )}
@@ -952,16 +1035,69 @@ export default function AdminPage() {
                 <h3 className="font-semibold">Customers ({users.length})</h3>
                 <Button onClick={() => setShowAddAdminModal(true)}><Plus className="w-4 h-4 mr-2" /> Add Admin</Button>
               </div>
+
+              {/* Pending Approval */}
+              {users.filter(u => u.status === 'pending' && !u.isAdmin).length > 0 && (
+                <div className="mb-6">
+                  <p className="text-sm font-semibold text-orange-700 mb-3 flex items-center gap-2">
+                    <Clock className="w-4 h-4" />
+                    Pending Approval ({users.filter(u => u.status === 'pending' && !u.isAdmin).length})
+                  </p>
+                  <div className="space-y-3">
+                    {users.filter(u => u.status === 'pending' && !u.isAdmin).map(u => (
+                      <div key={u.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 border border-orange-200 rounded-lg bg-orange-50 gap-3">
+                        <div>
+                          <p className="font-medium">{u.name || <span className="text-muted-foreground italic">No name yet</span>}</p>
+                          <p className="text-sm text-muted-foreground">{u.email}</p>
+                          {u.storeName && <p className="text-sm text-muted-foreground">{u.storeName}</p>}
+                          {u.phone && <p className="text-sm text-muted-foreground">{u.phone}</p>}
+                          {u.address && <p className="text-xs text-muted-foreground">{u.address}</p>}
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <Button size="sm" variant="outline"
+                            className="text-green-700 border-green-600 hover:bg-green-50"
+                            onClick={() => handleApproveUser(u.id, 'approved')}
+                            disabled={userActionLoading === u.id}>
+                            {userActionLoading === u.id ? <span className="w-3 h-3 border border-green-700 border-t-transparent rounded-full animate-spin inline-block mr-1" /> : null}
+                            Approve
+                          </Button>
+                          <Button size="sm" variant="outline"
+                            className="text-destructive border-destructive hover:bg-destructive/10"
+                            onClick={() => handleApproveUser(u.id, 'rejected')}
+                            disabled={userActionLoading === u.id}>
+                            Reject
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="border-t my-4" />
+                </div>
+              )}
+
+              {/* All other users */}
               <div className="space-y-3">
-                {users.map(u => (
-                  <div key={u.id} className="flex items-center justify-between p-4 border rounded-lg">
-                    <div>
-                      <p className="font-medium">{u.name || 'No name'}</p>
-                      <p className="text-sm text-muted-foreground">+91 {u.phone}</p>
+                {users.filter(u => u.status !== 'pending' || u.isAdmin).map(u => (
+                  <div key={u.id} className={`flex flex-col sm:flex-row sm:items-center justify-between p-4 border rounded-lg gap-3 ${u.status === 'rejected' ? 'border-red-200 bg-red-50' : ''}`}>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-medium">{u.name || <span className="text-muted-foreground italic">No name</span>}</p>
+                        {u.isAdmin && <Badge variant="secondary" className="text-amber-800 bg-amber-100 text-xs">Admin</Badge>}
+                        {u.status === 'rejected' && <Badge variant="outline" className="text-xs text-destructive border-destructive">Rejected</Badge>}
+                        {u.status === 'approved' && !u.isAdmin && <Badge variant="outline" className="text-xs text-green-700 border-green-600">Approved</Badge>}
+                      </div>
+                      {u.email && <p className="text-sm text-muted-foreground">{u.email}</p>}
+                      {u.phone && <p className="text-sm text-muted-foreground">{u.phone}</p>}
                       {u.storeName && <p className="text-sm text-muted-foreground">{u.storeName}</p>}
+                      {u.address && <p className="text-xs text-muted-foreground truncate">{u.address}</p>}
                     </div>
-                    <div className="flex items-center gap-2">
-                      {u.isAdmin && <Badge variant="secondary" className="text-amber-800 bg-amber-100">Admin</Badge>}
+                    <div className="flex items-center gap-2 flex-wrap flex-shrink-0">
+                      {u.status === 'rejected' && u.id !== user.id && (
+                        <Button variant="outline" size="sm" className="text-green-700 border-green-600 hover:bg-green-50"
+                          onClick={() => handleApproveUser(u.id, 'approved')} disabled={userActionLoading === u.id}>
+                          Re-approve
+                        </Button>
+                      )}
                       {u.id !== user.id && (
                         <Button variant="outline" size="sm"
                           onClick={() => handleMakeAdmin(u, !u.isAdmin)}
@@ -1781,17 +1917,14 @@ export default function AdminPage() {
           <DialogHeader>
             <DialogTitle>Add New Admin</DialogTitle>
             <DialogDescription>
-              Grant admin access to a user. If the phone number already exists, their profile will be updated. If not, a new admin account will be created.
+              Grant admin access by email. If the user has already signed in, their account will be upgraded. Otherwise a placeholder admin account will be created.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label>Phone Number *</Label>
-              <div className="flex gap-2">
-                <div className="flex items-center px-3 bg-muted rounded-md text-sm font-medium flex-shrink-0">+91</div>
-                <Input type="tel" placeholder="10-digit number" value={addAdminForm.phone}
-                  onChange={(e) => setAddAdminForm(prev => ({ ...prev, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))} />
-              </div>
+              <Label>Google Email <span className="text-destructive">*</span></Label>
+              <Input type="email" placeholder="admin@example.com" value={addAdminForm.email}
+                onChange={(e) => setAddAdminForm(prev => ({ ...prev, email: e.target.value }))} />
             </div>
             <div className="space-y-2">
               <Label>Full Name <span className="text-destructive">*</span></Label>
@@ -1811,7 +1944,7 @@ export default function AdminPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowAddAdminModal(false)}>Cancel</Button>
-            <Button onClick={handleAddAdminByPhone} disabled={addAdminLoading}>
+            <Button onClick={handleAddAdminByEmail} disabled={addAdminLoading}>
               {addAdminLoading ? 'Adding...' : 'Add Admin'}
             </Button>
           </DialogFooter>

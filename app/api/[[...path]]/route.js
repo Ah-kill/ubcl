@@ -35,25 +35,23 @@ async function extractToken(request) {
   try {
     const decodedToken = await verifyIdToken(idToken);
 
-    const phoneNumber = decodedToken.phone_number || '';
-    const cleanPhone = phoneNumber.replace(/^\+91/, '').replace(/\D/g, '');
-
-    console.log('[extractToken] Phone from token:', phoneNumber, '→ Clean:', cleanPhone);
+    const email = decodedToken.email || '';
+    const uid = decodedToken.uid;
 
     const users = await getCollection('users');
-    const user = await users.findOne({ phone: cleanPhone });
+    let user = email ? await users.findOne({ email }) : null;
+    if (!user) user = await users.findOne({ firebaseUid: uid });
 
-    if (!user) {
-      console.warn('[extractToken] User not found in Firestore for phone:', cleanPhone);
-    } else {
-      console.log('[extractToken] User found:', { id: user.id, isAdmin: user.isAdmin });
-    }
+    const isAdmin = user?.isAdmin === true;
+    const isApproved = isAdmin || user?.status === 'approved';
 
     return {
-      userId: user?.id || decodedToken.uid,
-      phone: cleanPhone,
-      isAdmin: user?.isAdmin === true,
-      uid: decodedToken.uid,
+      userId: user?.id || uid,
+      email,
+      isAdmin,
+      isApproved,
+      status: user?.status || 'pending',
+      uid,
       name: user?.name || null,
     };
   } catch (error) {
@@ -65,106 +63,89 @@ async function extractToken(request) {
 // Returns error response if not admin, null if OK
 async function requireAdmin(request) {
   const token = await extractToken(request);
-
-  console.log('[requireAdmin] Token:', token ? { userId: token.userId, phone: token.phone, isAdmin: token.isAdmin } : 'null');
-
-  if (!token) {
-    console.warn('[requireAdmin] No token found - returning 401');
-    return jsonResponse({ error: 'Authentication required' }, 401);
-  }
-
-  if (token.isAdmin !== true) {
-    console.warn('[requireAdmin] User is not admin - returning 403');
-    return jsonResponse({
-      error: 'Admin access required',
-      debug: process.env.NODE_ENV === 'development' ? {
-        userId: token.userId,
-        phone: token.phone,
-        isAdmin: token.isAdmin
-      } : undefined
-    }, 403);
-  }
-
-  console.log('[requireAdmin] Admin access granted for user:', token.userId);
+  if (!token) return jsonResponse({ error: 'Authentication required' }, 401);
+  if (token.isAdmin !== true) return jsonResponse({ error: 'Admin access required' }, 403);
   return null;
 }
 
-// ============ AUTH HANDLERS (Firebase Phone Auth) ============
-async function handleSendOTP(req) {
-  const { phone } = await req.json();
-  if (!phone || phone.length < 10) {
-    return jsonResponse({ error: 'Valid phone number required' }, 400);
+// Returns error response if not an approved user (or admin), null if OK
+async function requireApprovedUser(request) {
+  const token = await extractToken(request);
+  if (!token) return jsonResponse({ error: 'Authentication required' }, 401);
+  if (!token.isApproved) {
+    if (token.status === 'rejected') {
+      return jsonResponse({ error: 'Your access has been rejected. Please contact UBCL Office.' }, 403);
+    }
+    return jsonResponse({ error: 'Your account is pending admin approval.' }, 403);
   }
-
-  return jsonResponse({
-    success: true,
-    message: 'Please complete phone verification in your browser'
-  });
+  return null;
 }
 
-async function handleVerifyOTP(req) {
-  const { idToken, phone } = await req.json();
-
-  console.log('[handleVerifyOTP] Received request:', { hasToken: !!idToken, phone });
+// ============ AUTH HANDLERS (Firebase Google Auth) ============
+async function handleVerifyGoogle(req) {
+  const { idToken } = await req.json();
 
   if (!idToken) {
     return jsonResponse({ error: 'Firebase ID token required' }, 400);
   }
 
   try {
-    console.log('[handleVerifyOTP] Verifying Firebase ID token...');
-
     const decodedToken = await verifyIdToken(idToken);
+    const email = decodedToken.email;
+    const uid = decodedToken.uid;
+    const displayName = decodedToken.name || '';
+    const photoURL = decodedToken.picture || '';
 
-    console.log('[handleVerifyOTP] Token verified successfully:', {
-      uid: decodedToken.uid,
-      phone_number: decodedToken.phone_number
-    });
-
-    const phoneNumber = decodedToken.phone_number;
-
-    if (!phoneNumber) {
-      console.error('[handleVerifyOTP] Phone number not found in token');
-      return jsonResponse({ error: 'Phone number not found in token' }, 400);
+    if (!email) {
+      return jsonResponse({ error: 'Email not found in Google token' }, 400);
     }
 
-    const cleanPhone = phoneNumber.replace(/^\+91/, '').replace(/\D/g, '');
-    console.log('[handleVerifyOTP] Clean phone:', cleanPhone);
-
     const users = await getCollection('users');
-    let user = await users.findOne({ phone: cleanPhone });
+    // Also check by firebaseUid to handle any race-condition duplicates
+    let user = await users.findOne({ email });
+    if (!user) user = await users.findOne({ firebaseUid: uid });
+    let isNewUser = false;
 
     if (!user) {
-      console.log('[handleVerifyOTP] Creating new user');
+      isNewUser = true;
       user = {
         id: uuidv4(),
-        phone: cleanPhone,
+        email,
+        firebaseUid: uid,
+        name: displayName,
+        photoURL,
         isAdmin: false,
+        status: 'pending',
         createdAt: new Date().toISOString()
       };
       await users.insertOne(user);
     } else {
-      console.log('[handleVerifyOTP] Found existing user:', user.id);
+      const updates = { updatedAt: new Date().toISOString() };
+      if (!user.firebaseUid) updates.firebaseUid = uid;
+      if (!user.email && email) updates.email = email;
+      if (photoURL) updates.photoURL = photoURL; // always keep fresh from Google
+      await users.updateOne({ id: user.id }, { $set: updates });
+      user = { ...user, ...updates };
     }
-
-    const isAdmin = user.isAdmin === true;
 
     return jsonResponse({
       success: true,
       user: {
         id: user.id,
-        phone: user.phone,
-        isAdmin,
-        name: user.name,
-        storeName: user.storeName,
-        address: user.address,
-        email: user.email || null,
+        email: user.email,
+        isAdmin: user.isAdmin || false,
+        name: user.name || '',
+        storeName: user.storeName || '',
+        address: user.address || '',
+        phone: user.phone || '',
+        photoURL: user.photoURL || '',
+        status: user.status || 'pending',
       },
       token: idToken,
-      isNewUser: !user.name
+      isNewUser: !!(isNewUser || !user.name),
     });
   } catch (error) {
-    console.error('[handleVerifyOTP] ERROR:', error);
+    console.error('[handleVerifyGoogle] ERROR:', error);
     return jsonResponse({
       error: 'Invalid or expired token',
       details: process.env.NODE_ENV === 'development' ? error.message : undefined
@@ -173,17 +154,14 @@ async function handleVerifyOTP(req) {
 }
 
 async function handleUpdateProfile(req) {
-  const { userId, name, storeName, address, email } = await req.json();
+  const { userId, name, storeName, address, phone } = await req.json();
   if (!name || !name.trim()) {
     return jsonResponse({ error: 'Name is required' }, 400);
-  }
-  if (email && email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-    return jsonResponse({ error: 'Invalid email address' }, 400);
   }
   const users = await getCollection('users');
 
   const updateFields = { name: name.trim(), storeName: storeName || '', address: address || '', updatedAt: new Date().toISOString() };
-  if (email && email.trim()) updateFields.email = email.trim().toLowerCase();
+  if (phone !== undefined) updateFields.phone = phone.trim();
 
   await users.updateOne({ id: userId }, { $set: updateFields });
 
@@ -192,22 +170,23 @@ async function handleUpdateProfile(req) {
 }
 
 async function handleCreateAdmin(req) {
-  const { phone, name, storeName, address } = await req.json();
-  if (!phone || phone.length < 10) {
-    return jsonResponse({ error: 'Valid phone number required' }, 400);
+  const { email, name, storeName, address } = await req.json();
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return jsonResponse({ error: 'Valid email address required' }, 400);
   }
   if (!name || !name.trim()) {
     return jsonResponse({ error: 'Name is required' }, 400);
   }
 
   const users = await getCollection('users');
-  let user = await users.findOne({ phone });
+  let user = await users.findOne({ email: cleanEmail });
 
   if (user) {
     if (user.isAdmin === true) {
       return jsonResponse({ error: 'User is already an admin' }, 409);
     }
-    const updates = { isAdmin: true, updatedAt: new Date().toISOString() };
+    const updates = { isAdmin: true, status: 'approved', updatedAt: new Date().toISOString() };
     if (name) updates.name = name.trim();
     if (storeName) updates.storeName = storeName;
     if (address) updates.address = address;
@@ -215,37 +194,39 @@ async function handleCreateAdmin(req) {
   } else {
     user = {
       id: uuidv4(),
-      phone,
+      email: cleanEmail,
       name: name.trim(),
       storeName: storeName || null,
       address: address || null,
       isAdmin: true,
+      status: 'approved',
       createdAt: new Date().toISOString()
     };
     await users.insertOne(user);
   }
 
-  const updated = await users.findOne({ phone });
+  const updated = await users.findOne({ email: cleanEmail });
   return jsonResponse({ success: true, user: updated }, 201);
 }
 
 async function handleMakeAdmin(req, userId) {
-  const { isAdmin } = await req.json();
+  const { isAdmin, status } = await req.json();
   const users = await getCollection('users');
 
   const user = await users.findOne({ id: userId });
-  if (!user) {
-    return jsonResponse({ error: 'User not found' }, 404);
-  }
+  if (!user) return jsonResponse({ error: 'User not found' }, 404);
 
-  if (isAdmin && user.isAdmin === true) {
+  if (isAdmin !== undefined && isAdmin && user.isAdmin === true) {
     return jsonResponse({ error: 'User is already an admin' }, 409);
   }
 
-  await users.updateOne(
-    { id: userId },
-    { $set: { isAdmin: isAdmin === true, updatedAt: new Date().toISOString() } }
-  );
+  const update = { updatedAt: new Date().toISOString() };
+  if (isAdmin !== undefined) update.isAdmin = isAdmin === true;
+  if (status !== undefined && ['pending', 'approved', 'rejected'].includes(status)) {
+    update.status = status;
+  }
+
+  await users.updateOne({ id: userId }, { $set: update });
 
   const updated = await users.findOne({ id: userId });
   return jsonResponse({ success: true, user: updated });
@@ -915,6 +896,75 @@ async function handleExportOrders(searchParams) {
   });
 }
 
+// ============ PRODUCTION SHEET EXPORT ============
+async function handleExportProduction(searchParams) {
+  const ordersCol = await getCollection('orders');
+  let all = await ordersCol.find({}).sort({ createdAt: -1 }).toArray();
+
+  const from = searchParams.get('from');
+  const to = searchParams.get('to');
+  const status = searchParams.get('status');
+
+  if (from) { const d = new Date(from); d.setHours(0,0,0,0); all = all.filter(o => new Date(o.createdAt) >= d); }
+  if (to) { const d = new Date(to); d.setHours(23,59,59,999); all = all.filter(o => new Date(o.createdAt) <= d); }
+  if (status && status !== 'all') all = all.filter(o => o.status === status);
+
+  const productsCol = await getCollection('products');
+  const categoriesCol = await getCollection('categories');
+  const allProducts = await productsCol.find({}).toArray();
+  const allCategories = await categoriesCol.find({}).toArray();
+
+  const productMap = new Map(allProducts.map(p => [p.id, p]));
+  const categoryMap = new Map(allCategories.map(c => [c.id, c]));
+
+  // Consolidate by category
+  const byCategory = new Map();
+  all.forEach(order => {
+    (order.items || []).forEach(item => {
+      const product = productMap.get(item.productId);
+      const catId = product?.categoryId;
+      const catName = (catId && categoryMap.get(catId)?.name) || item.categoryName || 'Uncategorized';
+      if (!byCategory.has(catName)) byCategory.set(catName, new Map());
+      const catItems = byCategory.get(catName);
+      const key = item.productId || item.productName;
+      if (!catItems.has(key)) catItems.set(key, { name: item.productName, sku: item.sku || '', qty: 0 });
+      catItems.get(key).qty += (item.quantity || 1);
+    });
+  });
+
+  // Sort categories by original order
+  const categoryOrder = allCategories.map(c => c.name);
+  const sortedCats = [...byCategory.keys()].sort((a, b) => {
+    const ai = categoryOrder.indexOf(a), bi = categoryOrder.indexOf(b);
+    if (ai === -1 && bi === -1) return a.localeCompare(b);
+    if (ai === -1) return 1; if (bi === -1) return -1;
+    return ai - bi;
+  });
+
+  const rows = [];
+  for (const catName of sortedCats) {
+    const catItems = [...byCategory.get(catName).values()].sort((a, b) => b.qty - a.qty);
+    rows.push({ Category: catName, Product: '', SKU: '', Quantity: '' });
+    for (const item of catItems) rows.push({ Category: '', Product: item.name, SKU: item.sku, Quantity: item.qty });
+    rows.push({ Category: '', Product: '', SKU: '', Quantity: '' });
+  }
+
+  const sheet = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ Category: 'No data', Product: '', SKU: '', Quantity: 0 }]);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Production Sheet');
+  const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  return new NextResponse(buffer, {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="production_${dateStr}.xlsx"`,
+    },
+  });
+}
+
 // ============ SEED DATA HANDLER ============
 async function handleSeedData(force = false) {
   const categories = await getCollection('categories');
@@ -1121,6 +1171,12 @@ export async function GET(request, { params }) {
       return handleExportOrders(searchParams);
     }
 
+    if (path[0] === 'export-production') {
+      const authErr = await requireAdmin(request);
+      if (authErr) return authErr;
+      return handleExportProduction(searchParams);
+    }
+
     if (path[0] === 'configurations' && path[1]) {
       return handleGetConfiguration(path[1]);
     }
@@ -1143,8 +1199,7 @@ export async function POST(request, { params }) {
     await connectToDatabase();
 
     if (path[0] === 'auth') {
-      if (path[1] === 'send-otp') return handleSendOTP(request);
-      if (path[1] === 'verify-otp') return handleVerifyOTP(request);
+      if (path[1] === 'verify-google') return handleVerifyGoogle(request);
       if (path[1] === 'update-profile') return handleUpdateProfile(request);
     }
 
@@ -1165,6 +1220,8 @@ export async function POST(request, { params }) {
     }
 
     if (path[0] === 'orders') {
+      const authErr = await requireApprovedUser(request);
+      if (authErr) return authErr;
       return handleCreateOrder(request);
     }
 
